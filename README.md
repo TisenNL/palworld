@@ -4,12 +4,33 @@ Interactive map and checklist for Palworld, replicating the functionality of [op
 
 ## Quick Start
 
+### Recommended: full application with Python (Windows)
+
+Requirements:
+- Windows with 64-bit Python 3 and the `py` launcher
+- Node.js 20 or newer, including npm
+- Pillow (`py -3 -m pip install Pillow`)
+
+From the project root, run:
+
+```bash
+py -3 run.py
+```
+
+You can also double-click `start.bat`, which runs the same command.
+
+The launcher installs frontend dependencies when needed, builds the frontend, installs the OCR and screen capture packages (`rapidocr-onnxruntime` and `mss`) if they are missing, and starts the local helper. The application opens automatically at **http://127.0.0.1:8765**, with live player tracking, OCR, the HUD, and game automation available.
+
+Keep the terminal open while using the application. Press **Ctrl+C** to stop it. Restart the command after changing Python code to load the changes.
+
+### Frontend development only
+
 ```bash
 npm install
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173** in your browser.
+Open **http://127.0.0.1:5173** in your browser. Vite provides hot reload and proxies helper requests to port 8765. To use helper features during development, start the full application with `py -3 run.py` in a separate terminal.
 
 ---
 
@@ -165,7 +186,7 @@ The local Python helper enables:
 - **Mark in game** — automated map marking using mouse automation
 - **Mouse loop** — repeat right-click + middle-click for gathering automation
 
-Start the helper via `start.bat` or `py -3 run.py`, then features appear automatically in the map sidebar Tools section.
+Start the helper with the recommended command `py -3 run.py` or double-click `start.bat`. The features appear automatically in the map sidebar Tools section. See [Quick Start](#quick-start) for requirements and [Live player position](docs/live-player-position.md) for tracking details.
 
 ---
 
