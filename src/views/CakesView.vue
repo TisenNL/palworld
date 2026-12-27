@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
 import InputNumber from 'primevue/inputnumber'
 import { useToast } from 'primevue/usetoast'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { useCakeStore } from '@/stores/cake'
 import type { CakeKey } from '@/domain/cakes'
@@ -65,7 +66,7 @@ const ingredientIcon: Record<CakeKey, string> = {
 }
 
 interface MaterialCard {
-  key: string
+  key: CakeKey
   label: string
   tint: string
   icon: string
@@ -144,6 +145,128 @@ const fillRatio = computed(() => {
 })
 
 const fmt = (n: number) => n.toLocaleString('en-US')
+
+const purchaseOpen = ref(false)
+const purchaseKey = ref<CakeKey | null>(null)
+const purchaseQuantity = ref<number | null>(null)
+const purchaseError = ref('')
+const purchaseInput = ref<HTMLInputElement | null>(null)
+const purchaseStale = ref(false)
+
+const purchaseCard = computed(() => materials.value.find((card) => card.key === purchaseKey.value))
+const suggestedQuantity = computed(() =>
+  purchaseKey.value ? Math.ceil(cake.result.purchases[purchaseKey.value] ?? 0) : 0,
+)
+const targetQuantity = computed(() =>
+  purchaseKey.value ? Math.ceil(cake.targetPurchase[purchaseKey.value] ?? 0) : 0,
+)
+const purchasePreview = computed(() =>
+  purchaseKey.value
+    ? cake.previewIngredientPurchase(purchaseKey.value, purchaseQuantity.value)
+    : null,
+)
+const undoLabel = computed(() => {
+  const last = cake.lastIngredientPurchase
+  if (!last) return ''
+  if (last.key === 'wheat') return 'Wheat'
+  for (const recipe of cake.recipes) {
+    const item = recipe.ingredients.find((entry) => entry.key === last.key)
+    if (item) return item.label
+  }
+  return last.key
+})
+
+function openIngredientPurchase(card: MaterialCard, event: MouseEvent): void {
+  if (!card.priceKey || event.detail > 1) return
+  purchaseKey.value = card.key
+  const suggested = Math.ceil(card.buy ?? 0)
+  purchaseQuantity.value = suggested > 0 ? suggested : null
+  purchaseError.value = ''
+  purchaseStale.value = false
+  purchaseOpen.value = true
+}
+
+watch(
+  () => {
+    const preview = purchasePreview.value
+    if (!purchaseOpen.value || !preview) return ''
+    return JSON.stringify([preview.stockBefore, preview.goldBefore, cake.prices[preview.priceKey]])
+  },
+  (current, previous) => {
+    if (purchaseOpen.value && previous && current !== previous) purchaseStale.value = true
+  },
+  { flush: 'sync' },
+)
+
+function reviewUpdatedPurchase(useSuggestion: boolean): void {
+  if (useSuggestion) {
+    purchaseQuantity.value = suggestedQuantity.value > 0 ? suggestedQuantity.value : null
+  }
+  purchaseError.value = ''
+  purchaseStale.value = false
+}
+
+function setPurchaseQuantity(quantity: number): void {
+  purchaseQuantity.value = quantity
+  purchaseError.value = ''
+}
+
+function onPurchaseInput(event: Event): void {
+  const input = event.target as HTMLInputElement
+  purchaseError.value = ''
+  if (input.validity.badInput) purchaseQuantity.value = Number.NaN
+  else purchaseQuantity.value = input.value === '' ? null : Number(input.value)
+}
+
+function focusPurchaseInput(): void {
+  purchaseInput.value?.focus()
+  purchaseInput.value?.select()
+}
+
+function closeIngredientPurchase(): void {
+  purchaseOpen.value = false
+  purchaseError.value = ''
+}
+
+function confirmIngredientPurchase(event?: Event): void {
+  if (!purchaseOpen.value || !purchaseKey.value || purchaseStale.value) return
+  if (event instanceof MouseEvent && event.detail > 1) return
+  const key = purchaseKey.value
+  const quantity = purchaseQuantity.value
+  const label = purchaseCard.value?.label ?? key
+  const cost = purchasePreview.value?.cost ?? 0
+  // Fecha antes de alterar o estado para não tratar a própria compra como mudança externa.
+  closeIngredientPurchase()
+  const error = cake.applyIngredientPurchase(key, quantity)
+  if (error) {
+    purchaseOpen.value = true
+    purchaseError.value = error
+    return
+  }
+  toast.add({
+    severity: 'success',
+    summary: 'Purchase applied',
+    detail: `${fmt(quantity ?? 0)} ${label} added to stock for ${fmt(cost)} gold.`,
+    life: 2500,
+  })
+}
+
+function undoIngredientPurchase(): void {
+  const label = undoLabel.value
+  if (cake.undoIngredientPurchase()) {
+    toast.add({
+      severity: 'info',
+      summary: 'Purchase undone',
+      detail: `${label} stock and available gold were restored.`,
+      life: 2500,
+    })
+  }
+}
+
+watch(
+  () => cake.recipeId,
+  () => closeIngredientPurchase(),
+)
 
 function applyPurchase(): void {
   if (cake.result.amount <= 0) {
@@ -271,8 +394,22 @@ function applyPurchase(): void {
 
         <section class="market">
           <div class="market-head">
-            <h2>Market tray</h2>
-            <p>Tune prices and pantry — buys update live.</p>
+            <div>
+              <h2>Market tray</h2>
+              <p>Tune prices and pantry — buys update live.</p>
+            </div>
+            <div v-if="cake.lastIngredientPurchase" class="undo-purchase" role="status">
+              <span> Bought {{ fmt(cake.lastIngredientPurchase.quantity) }} {{ undoLabel }} </span>
+              <Button
+                label="Undo"
+                icon="pi pi-undo"
+                severity="secondary"
+                text
+                size="small"
+                aria-label="Undo last ingredient purchase"
+                @click="undoIngredientPurchase"
+              />
+            </div>
           </div>
 
           <div class="market-grid">
@@ -306,13 +443,161 @@ function applyPurchase(): void {
               </div>
 
               <footer v-if="card.subtotal != null">
-                <span>Subtotal</span>
-                <strong>{{ fmt(card.subtotal) }}</strong>
+                <div class="item-subtotal">
+                  <span>Subtotal</span>
+                  <strong>{{ fmt(card.subtotal) }}</strong>
+                </div>
+                <button
+                  v-if="card.priceKey"
+                  type="button"
+                  class="ingredient-apply"
+                  :aria-label="`Apply purchase for ${card.label}`"
+                  aria-haspopup="dialog"
+                  @click="openIngredientPurchase(card, $event)"
+                >
+                  <i class="pi pi-shopping-cart" aria-hidden="true" />
+                  Apply purchase
+                </button>
               </footer>
             </article>
           </div>
         </section>
       </div>
+
+      <Dialog
+        v-if="purchaseKey"
+        :visible="purchaseOpen"
+        modal
+        append-to="body"
+        :draggable="false"
+        :header="`Apply purchase — ${purchaseCard?.label ?? ''}`"
+        :style="{ width: '28rem', maxWidth: 'calc(100vw - 1.5rem)' }"
+        @update:visible="
+          (visible: boolean) => {
+            if (!visible) closeIngredientPurchase()
+          }
+        "
+        @show="focusPurchaseInput"
+      >
+        <form
+          v-if="purchaseCard && purchasePreview"
+          id="ingredient-purchase-form"
+          class="purchase-form"
+          novalidate
+          @submit.prevent="confirmIngredientPurchase()"
+        >
+          <div class="purchase-item">
+            <span class="item-blob" :style="{ '--item-tint': purchaseCard.tint }">
+              <img :src="purchaseCard.icon" :alt="`${purchaseCard.label} icon`" />
+            </span>
+            <div>
+              <strong>{{ purchaseCard.label }}</strong>
+              <small
+                >{{ fmt(cake.prices[purchaseCard.priceKey ?? purchaseCard.key]) }} gold each</small
+              >
+            </div>
+          </div>
+
+          <div class="purchase-quantity">
+            <label for="ingredient-purchase-quantity">Quantity</label>
+            <input
+              id="ingredient-purchase-quantity"
+              ref="purchaseInput"
+              :value="
+                purchaseQuantity !== null && Number.isFinite(purchaseQuantity)
+                  ? purchaseQuantity
+                  : ''
+              "
+              type="number"
+              inputmode="numeric"
+              min="1"
+              step="1"
+              placeholder="Enter quantity"
+              :aria-invalid="Boolean(purchasePreview.error)"
+              aria-describedby="ingredient-purchase-message"
+              @input="onPurchaseInput"
+            />
+          </div>
+
+          <div class="purchase-shortcuts">
+            <button
+              type="button"
+              :disabled="suggestedQuantity <= 0"
+              @click="setPurchaseQuantity(suggestedQuantity)"
+            >
+              Suggested: {{ fmt(suggestedQuantity) }}
+            </button>
+            <button
+              v-if="cake.target > 0"
+              type="button"
+              :disabled="targetQuantity <= 0"
+              @click="setPurchaseQuantity(targetQuantity)"
+            >
+              Missing for target: {{ fmt(targetQuantity) }}
+            </button>
+          </div>
+
+          <dl class="purchase-summary">
+            <div>
+              <dt>Total cost</dt>
+              <dd>
+                {{ Number.isFinite(purchasePreview.cost) ? fmt(purchasePreview.cost) : '—' }} gold
+              </dd>
+            </div>
+            <div>
+              <dt>Stock</dt>
+              <dd>
+                {{ fmt(purchasePreview.stockBefore) }} →
+                {{
+                  Number.isFinite(purchasePreview.stockAfter)
+                    ? fmt(purchasePreview.stockAfter)
+                    : '—'
+                }}
+              </dd>
+            </div>
+            <div>
+              <dt>Gold</dt>
+              <dd>
+                {{ fmt(purchasePreview.goldBefore) }} →
+                {{
+                  Number.isFinite(purchasePreview.goldAfter) ? fmt(purchasePreview.goldAfter) : '—'
+                }}
+              </dd>
+            </div>
+          </dl>
+
+          <p v-if="purchaseKey === 'wheat'" class="purchase-note">
+            Wheat is added to your Wheat stock. Use the main Apply purchase button to mill it into
+            Flour.
+          </p>
+          <div v-if="purchaseStale" class="purchase-warning" role="alert">
+            <p>
+              Inventory, gold, or price changed while this window was open. Review the updated
+              values before confirming.
+            </p>
+            <div class="purchase-shortcuts">
+              <button type="button" @click="reviewUpdatedPurchase(true)">
+                Use updated suggestion
+              </button>
+              <button type="button" @click="reviewUpdatedPurchase(false)">
+                Keep entered quantity
+              </button>
+            </div>
+          </div>
+          <p id="ingredient-purchase-message" class="purchase-error" aria-live="polite">
+            {{ purchaseError || purchasePreview.error }}
+          </p>
+        </form>
+        <template #footer>
+          <Button label="Cancel" severity="secondary" text @click="closeIngredientPurchase" />
+          <Button
+            label="Confirm purchase"
+            icon="pi pi-check"
+            :disabled="purchaseStale || !purchasePreview || Boolean(purchasePreview.error)"
+            @click="confirmIngredientPurchase($event)"
+          />
+        </template>
+      </Dialog>
     </div>
   </div>
 </template>
@@ -673,6 +958,22 @@ function applyPurchase(): void {
   overflow: hidden;
 }
 
+.market-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.undo-purchase {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
 .market-head h2 {
   margin: 0;
   font-size: 1rem;
@@ -688,13 +989,185 @@ function applyPurchase(): void {
 .market-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
+  grid-auto-rows: minmax(14rem, 1fr);
   gap: clamp(0.4rem, 1.15vmin, 0.9rem);
   align-content: stretch;
   min-height: 0;
   height: 100%;
-  overflow: hidden;
+  overflow-y: auto;
   padding: 0;
+}
+
+.ingredient-card footer {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.item-subtotal {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ingredient-apply {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  width: auto;
+  margin-left: auto;
+  white-space: nowrap;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--item-tint) 40%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--item-tint) 12%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ingredient-apply:hover {
+  background: color-mix(in srgb, var(--item-tint) 25%, transparent);
+}
+
+.ingredient-apply:focus-visible,
+.purchase-shortcuts button:focus-visible,
+.purchase-quantity input:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 2px;
+}
+
+.purchase-form {
+  display: grid;
+  gap: 14px;
+}
+
+.purchase-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.purchase-item .item-blob {
+  width: 40px;
+  height: 40px;
+}
+
+.purchase-item strong,
+.purchase-item small {
+  display: block;
+}
+
+.purchase-item small,
+.purchase-note {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.purchase-note {
+  margin: 0;
+}
+
+.purchase-quantity {
+  display: grid;
+  gap: 6px;
+}
+
+.purchase-quantity label {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.purchase-quantity input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #080e1c;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.purchase-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.purchase-shortcuts button {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.purchase-shortcuts button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.purchase-summary {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(8, 14, 28, 0.45);
+}
+
+.purchase-summary div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.purchase-summary dt {
+  color: var(--muted);
+}
+
+.purchase-summary dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.purchase-warning {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 10px;
+  background: rgba(251, 191, 36, 0.1);
+  color: #fde68a;
+  font-size: 0.8rem;
+}
+
+.purchase-warning p {
+  margin: 0;
+}
+
+.purchase-error {
+  margin: 0;
+  color: #fda4af;
+  font-size: 0.8rem;
+}
+
+.purchase-error:empty {
+  display: none;
 }
 
 .ingredient-card {

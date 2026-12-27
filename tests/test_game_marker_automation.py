@@ -70,6 +70,48 @@ class FakeGameInput:
 
 
 class GameMarkerAutomationTest(unittest.TestCase):
+    def test_detects_only_game_executables_when_companion_is_open(self):
+        windows = {
+            1: (r"C:\Apps\palworld-companion.exe", "Palworld"),
+            2: (r"C:\Games\Palworld.exe", "Palworld"),
+            3: (r"C:\Games\Palworld-Win64-Shipping.exe", "Pal"),
+            4: (r"C:\Games\Palworld-WinGDK-Shipping.exe", "Pal"),
+            5: (None, "Palworld"),
+            6: (None, "Another app"),
+        }
+        game_input = gma.WindowsGameInput()
+        user32 = mock.Mock()
+        kernel32 = mock.Mock()
+        game_input.user32 = user32
+        game_input.kernel32 = kernel32
+
+        def get_pid(hwnd, pid):
+            pid._obj.value = hwnd
+
+        def query(process, _flags, buffer, _size):
+            path = windows[process][0]
+            if path is None:
+                return False
+            buffer.value = path
+            return True
+
+        user32.GetWindowThreadProcessId.side_effect = get_pid
+        kernel32.OpenProcess.side_effect = lambda _access, _inherit, pid: pid
+        kernel32.QueryFullProcessImageNameW.side_effect = query
+
+        detected = {
+            hwnd: game_input._is_game_window(hwnd, title)
+            for hwnd, (_path, title) in windows.items()
+        }
+        self.assertEqual(detected, {1: False, 2: False, 3: True, 4: True, 5: True, 6: False})
+
+        user32.GetForegroundWindow.return_value = 1
+        with mock.patch.object(game_input, "_window_title", return_value="Palworld"):
+            self.assertFalse(game_input.game_is_foreground())
+            user32.GetForegroundWindow.return_value = 3
+            self.assertTrue(game_input.game_is_foreground())
+
+
     def run_controller(
         self,
         game_input,

@@ -30,8 +30,8 @@ Não depende do Overwolf nem de anticheat bypass. Só funciona na build validada
 
 ## Algoritmo de leitura (build validada)
 
-Build: Steam `25246127`, SHA-256 do exe
-`e590b5e7bfaa3fea40fab1a02cc72c8fc5fd6f8631ef2308e95ac56c25195837`
+Build: Steam `27405241`, SHA-256 do exe
+`5b9238f4d504d15d8906fa4834fc33c6347d868013c66de0ac839111370b13d8`
 (`SUPPORTED_EXECUTABLE_SHA256`). Hash diferente → `unsupported_build`, sem ler nada.
 
 1. Acha o processo (`Module32*`/toolhelp) e abre com `PROCESS_VM_READ | QUERY_INFORMATION`.
@@ -50,7 +50,8 @@ Build: Steam `25246127`, SHA-256 do exe
 | PlayerController → Pawn (actor) | `+0x330` |
 | Actor → ponteiro 1 | `+0x30` |
 | objeto 1 → ponteiro 2 | `+0x2D0` |
-| objeto 2 → vetor de 3 `double` (x, y, z; unidades UE em cm) | `+0xA18` |
+| objeto 2 → `RootComponent` | `+0x198` |
+| `RootComponent` → vetor de 3 `double` (x, y, z; unidades UE em cm), translação de `ComponentToWorld` | `+0x260` |
 
 6. Sanidade: valores finitos, `-100_000 ≤ z ≤ 1_000_000`, e (x,y) dentro de uma das caixas:
    - Palpagos `x∈[-1_099_400, 349_400]`, `y∈[-724_400, 724_400]`
@@ -80,6 +81,11 @@ Constantes ficam no topo de `player_position.py`.
    Não usar varredura indiscriminada da memória.
 
 ## Bugs já corrigidos (não repetir)
+
+- Na build Steam `27405241`, o antigo vetor do objeto 2 em `+0xA18` deixou de representar a posição
+  do jogador, embora ainda passasse nas verificações de limites do mapa. A cadeia até o personagem
+  continuou válida. A leitura agora usa a transformação mundial do `RootComponent`, confirmada pelos
+  metadados de reflexão do Unreal e comparada com outros campos de posição do personagem.
 
 - `L.Marker` não tem `bringToFront` → usar `setZIndexOffset`.
 - Marcador não sumia ao trocar de zona → watcher precisa observar `mapZone` **e** `playerPosition`.

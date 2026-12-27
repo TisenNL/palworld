@@ -208,3 +208,70 @@ export function calculateCakes(
     purchases: purchase.values,
   }
 }
+
+export function targetPurchases(
+  target: number,
+  recipe: CakeRecipe,
+  stock: CakeValues,
+  prices: CakeValues,
+): Partial<CakeValues> {
+  if (!Number.isFinite(target) || target <= 0) return {}
+  return purchasesFor(target, recipe, stock, prices).values
+}
+
+export interface IngredientPurchase {
+  error: string
+  stockKey: CakeKey
+  priceKey: CakeKey
+  quantity: number
+  cost: number
+  stockBefore: number
+  stockAfter: number
+  goldBefore: number
+  goldAfter: number
+}
+
+export function calculateIngredientPurchase(
+  key: CakeKey,
+  quantity: number | null,
+  recipe: CakeRecipe,
+  gold: number,
+  stock: CakeValues,
+  prices: CakeValues,
+): IngredientPurchase {
+  const item =
+    key === 'wheat'
+      ? { stock: 'wheat' as const, price: 'wheat' as const }
+      : recipe.ingredients.find((entry) => entry.key === key)
+  const stockKey = item?.stock ?? key
+  const priceKey = item?.price ?? key
+  const price = prices[priceKey]
+  const stockBefore = stock[stockKey]
+  const validQuantity =
+    typeof quantity === 'number' && Number.isSafeInteger(quantity) && quantity > 0
+  const count = validQuantity ? quantity : 0
+  const cost = count * price
+  const purchase: IngredientPurchase = {
+    error: '',
+    stockKey,
+    priceKey,
+    quantity: count,
+    cost,
+    stockBefore,
+    stockAfter: stockBefore + count,
+    goldBefore: gold,
+    goldAfter: gold - cost,
+  }
+  const nonnegative = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+  if (!item) purchase.error = 'This ingredient cannot be purchased.'
+  else if (quantity === null) purchase.error = 'Enter the quantity you purchased.'
+  else if (!validQuantity) purchase.error = 'Enter a positive whole number.'
+  else if (!nonnegative(price) || !nonnegative(gold) || !nonnegative(stockBefore))
+    purchase.error = 'Enter valid price, stock, and gold values.'
+  else if (!Number.isFinite(cost) || !Number.isFinite(purchase.stockAfter))
+    purchase.error = 'This quantity is too large.'
+  else if (cost > gold) purchase.error = 'Not enough gold for this purchase.'
+  return purchase
+}

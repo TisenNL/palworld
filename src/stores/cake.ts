@@ -4,8 +4,11 @@ import { computed, reactive, ref, watch } from 'vue'
 import {
   cakeRecipes,
   calculateCakes,
+  calculateIngredientPurchase,
   emptyStock,
   priceDefaults,
+  targetPurchases,
+  type CakeKey,
   type CakeValues,
 } from '@/domain/cakes'
 import type { CakeState } from '@/types/progress'
@@ -125,20 +128,80 @@ export const useCakeStore = defineStore('cake', () => {
     { deep: true },
   )
 
+  const targetPurchase = computed(() => targetPurchases(target.value, recipe.value, stock, prices))
+
+  const lastIngredientPurchase = ref<{
+    key: CakeKey
+    stockKey: CakeKey
+    quantity: number
+    cost: number
+    previousStock: number
+    previousGold: number
+    after: string
+  } | null>(null)
+
+  // Invalida o desfazer mesmo se o usuário alterar e depois restaurar um valor.
+  watch(
+    [recipeId, gold, target, prices, stock],
+    () => {
+      if (
+        lastIngredientPurchase.value &&
+        JSON.stringify(snapshot()) !== lastIngredientPurchase.value.after
+      ) {
+        lastIngredientPurchase.value = null
+      }
+    },
+    { deep: true, flush: 'sync' },
+  )
+
+  function previewIngredientPurchase(key: CakeKey, quantity: number | null) {
+    return calculateIngredientPurchase(key, quantity, recipe.value, gold.value, stock, prices)
+  }
+
+  function applyIngredientPurchase(key: CakeKey, quantity: number | null): string {
+    const purchase = previewIngredientPurchase(key, quantity)
+    if (purchase.error) return purchase.error
+    lastIngredientPurchase.value = null
+    stock[purchase.stockKey] = purchase.stockAfter
+    gold.value = purchase.goldAfter
+    lastIngredientPurchase.value = {
+      key,
+      stockKey: purchase.stockKey,
+      quantity: purchase.quantity,
+      cost: purchase.cost,
+      previousStock: purchase.stockBefore,
+      previousGold: purchase.goldBefore,
+      after: JSON.stringify(snapshot()),
+    }
+    return ''
+  }
+
+  function undoIngredientPurchase(): boolean {
+    const last = lastIngredientPurchase.value
+    if (!last) return false
+    lastIngredientPurchase.value = null
+    if (JSON.stringify(snapshot()) !== last.after) return false
+    stock[last.stockKey] = last.previousStock
+    gold.value = last.previousGold
+    return true
+  }
+
   function resetPrices(): void {
     Object.assign(prices, priceDefaults)
   }
 
   function applyPurchase(): void {
-    if (result.value.amount <= 0) return
+    const purchase = result.value
+    if (purchase.amount <= 0) return
+    lastIngredientPurchase.value = null
     for (const item of recipe.value.ingredients) {
-      stock[item.stock] += result.value.purchases[item.key] ?? 0
+      stock[item.stock] += purchase.purchases[item.key] ?? 0
     }
-    const flourToMill = Math.max(0, result.value.amount * recipe.value.flourPer - stock.flour)
-    stock.wheat += result.value.purchases.wheat ?? 0
+    const flourToMill = Math.max(0, purchase.amount * recipe.value.flourPer - stock.flour)
+    stock.wheat += purchase.purchases.wheat ?? 0
     stock.wheat -= flourToMill * 3
     stock.flour += flourToMill
-    gold.value = result.value.remaining
+    gold.value = purchase.remaining
   }
 
   return {
@@ -154,5 +217,10 @@ export const useCakeStore = defineStore('cake', () => {
     hydrate,
     resetPrices,
     applyPurchase,
+    targetPurchase,
+    lastIngredientPurchase,
+    previewIngredientPurchase,
+    applyIngredientPurchase,
+    undoIngredientPurchase,
   }
 })

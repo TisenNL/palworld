@@ -227,6 +227,10 @@ def _mouse_from_cache(
     return vx, vy
 
 
+# palworld-companion.exe (gaming.tools overlay) also starts with "palworld" and must not match.
+GAME_EXECUTABLES = frozenset({"palworld-win64-shipping.exe", "palworld-wingdk-shipping.exe"})
+
+
 class WindowsGameInput:
     def __init__(self, window_name: str = "Palworld") -> None:
         self.window_name = window_name.casefold()
@@ -267,7 +271,9 @@ class WindowsGameInput:
                     executable = os.path.basename(buffer.value).casefold()
             finally:
                 self.kernel32.CloseHandle(process)
-        return executable.startswith("palworld") or title.casefold().strip() == self.window_name
+        if executable:
+            return executable in GAME_EXECUTABLES
+        return title.casefold().strip() == self.window_name
 
     def find_window(self) -> int:
         handles: list[int] = []

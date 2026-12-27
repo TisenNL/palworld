@@ -6,6 +6,7 @@ import unittest
 
 from server.player_position import (
     ACTOR_POINTER_OFFSET,
+    ACTOR_ROOT_COMPONENT_OFFSET,
     FIRST_OBJECT_POINTER_OFFSET,
     GAME_INSTANCE_LOCAL_PLAYERS_OFFSET,
     LOCAL_PLAYER_CONTROLLER_OFFSET,
@@ -169,28 +170,40 @@ class PalworldPositionReaderTest(unittest.TestCase):
         )
 
     def test_reads_player_position_through_validated_pointer_chain(self):
-        actor = 0x1000
-        first = 0x2000
-        second = 0x3000
+        actor = 0x10000
+        first = 0x20000
+        second = 0x30000
+        root = 0x40000
         expected = (100.0, 200.0, 300.0)
         memory = {
             actor + ACTOR_POINTER_OFFSET: struct.pack("<Q", first),
             first + FIRST_OBJECT_POINTER_OFFSET: struct.pack("<Q", second),
-            second + LOCATION_VECTOR_OFFSET: struct.pack("<ddd", *expected),
+            second + ACTOR_ROOT_COMPONENT_OFFSET: struct.pack("<Q", root),
+            root + LOCATION_VECTOR_OFFSET: struct.pack("<ddd", *expected),
         }
 
         result = _read_player_position_from_memory(actor, memory.get)
 
         self.assertEqual(expected, result)
 
+        for invalid in (0, 0x123):
+            memory[second + ACTOR_ROOT_COMPONENT_OFFSET] = struct.pack("<Q", invalid)
+            self.assertIsNone(_read_player_position_from_memory(actor, memory.get))
+        del memory[second + ACTOR_ROOT_COMPONENT_OFFSET]
+        self.assertIsNone(
+            _read_player_position_from_memory(actor, lambda address, _size: memory.get(address))
+        )
+
     def test_rejects_invalid_or_out_of_map_position(self):
-        actor = 0x1000
-        first = 0x2000
-        second = 0x3000
+        actor = 0x10000
+        first = 0x20000
+        second = 0x30000
+        root = 0x40000
         memory = {
             actor + ACTOR_POINTER_OFFSET: struct.pack("<Q", first),
             first + FIRST_OBJECT_POINTER_OFFSET: struct.pack("<Q", second),
-            second + LOCATION_VECTOR_OFFSET: struct.pack("<ddd", 9_000_000, 0, 0),
+            second + ACTOR_ROOT_COMPONENT_OFFSET: struct.pack("<Q", root),
+            root + LOCATION_VECTOR_OFFSET: struct.pack("<ddd", 9_000_000, 0, 0),
         }
 
         self.assertIsNone(_read_player_position_from_memory(actor, memory.get))

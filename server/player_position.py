@@ -29,8 +29,8 @@ EXECUTABLE_SECTION = 0x20000000
 GWORLD_SIGNATURE_PREFIX = b"\x48\x8b\x05"
 GWORLD_SIGNATURE_SUFFIX = b"\xeb\x05"
 
-# This exact build was validated against live player movement.
-SUPPORTED_EXECUTABLE_SHA256 = "e590b5e7bfaa3fea40fab1a02cc72c8fc5fd6f8631ef2308e95ac56c25195837"
+# This exact build was validated against the live player's root component.
+SUPPORTED_EXECUTABLE_SHA256 = "5b9238f4d504d15d8906fa4834fc33c6347d868013c66de0ac839111370b13d8"
 # Build-specific UE object offsets from GWorld through the local pawn.
 WORLD_GAME_INSTANCE_OFFSET = 0x1B8
 GAME_INSTANCE_LOCAL_PLAYERS_OFFSET = 0x38
@@ -38,7 +38,9 @@ LOCAL_PLAYER_CONTROLLER_OFFSET = 0x30
 PLAYER_CONTROLLER_PAWN_OFFSET = 0x330
 ACTOR_POINTER_OFFSET = 0x30
 FIRST_OBJECT_POINTER_OFFSET = 0x2D0
-LOCATION_VECTOR_OFFSET = 0xA18
+ACTOR_ROOT_COMPONENT_OFFSET = 0x198
+# USceneComponent.ComponentToWorld (FTransform) translation.
+LOCATION_VECTOR_OFFSET = 0x260
 PALPAGOS_BOUNDS = (-1_099_400.0, 349_400.0, -724_400.0, 724_400.0)
 WORLD_TREE_BOUNDS = (347_351.5, 689_148.5, -818_197.0, -476_400.0)
 _BUILD_HASH_CACHE: dict[tuple[str, int, int], str] = {}
@@ -405,7 +407,10 @@ def _read_player_position_from_memory(
     if second_pointer is None:
         return None
     second_object = struct.unpack("<Q", second_pointer)[0]
-    vector = read_memory(second_object + LOCATION_VECTOR_OFFSET, 24)
+    root_component = _read_pointer(second_object + ACTOR_ROOT_COMPONENT_OFFSET, read_memory)
+    if root_component is None:
+        return None
+    vector = read_memory(root_component + LOCATION_VECTOR_OFFSET, 24)
     if vector is None:
         return None
     x, y, z = struct.unpack("<ddd", vector)
