@@ -17,6 +17,7 @@ import { getFilterIconUrl } from '@/domain/opggMarkerIcons'
 import { toGamePoint, toLatLng, getMapWindow, type MapZone } from '@/domain/opggCoordinates'
 import { markerDisplayName, markerFilterLabel, GROUPS, GROUP_LABELS } from '@/types/opggMarker'
 import type { BatchQueueItem } from '@/types/batch'
+import type { DirectionTarget } from '@/types/server'
 import type { SpawnLocationOption } from '@/types/spawnLocation'
 
 interface LeafletExposed {
@@ -64,6 +65,7 @@ onMounted(async () => {
   void server.pollGameMarker()
   void server.pollMouseLoop()
   server.startPlayerPositionPolling()
+  void server.pollDirectionArrow()
   await focusRouteCoords()
 })
 
@@ -82,6 +84,7 @@ watch(sidebarOpen, (isOpen) => {
 
 onBeforeUnmount(() => {
   server.stopPlayerPositionPolling()
+  server.stopDirectionArrowPolling()
 })
 
 // ── Search debounce ───────────────────────────────────────────────────────
@@ -211,6 +214,50 @@ async function toggleHudForSelected() {
   } catch {
     toast.add({ severity: 'error', summary: 'HUD failed',
       detail: 'The local helper did not respond.', life: 3000 })
+  }
+}
+
+// ── 3D direction arrow ────────────────────────────────────────────────────
+const directionArrowText = computed(() => {
+  const arrow = server.directionArrow
+  if (!arrow) return ''
+  if (arrow.status === 'error') return arrow.error || 'The direction arrow stopped'
+  if (arrow.message) return arrow.message
+  return arrow.distanceMeters === null ? '' : `${Math.round(arrow.distanceMeters)} m away`
+})
+
+async function guideTo(target: DirectionTarget): Promise<void> {
+  if (!server.online) {
+    window.location.href = 'palchecklist://start'
+    toast.add({ severity: 'info', summary: 'Starting local helper',
+      detail: 'Wait a few seconds and try again.', life: 4000 })
+    return
+  }
+  try {
+    await server.startDirectionArrow(target)
+    toast.add({ severity: 'success', summary: 'Direction arrow on',
+      detail: `${target.label} — return to Palworld to follow the arrow.`, life: 3500 })
+  } catch {
+    toast.add({ severity: 'error', summary: 'Direction arrow unavailable',
+      detail: server.error || 'The local helper did not respond.', life: 4000 })
+  }
+}
+
+async function stopGuiding(): Promise<void> {
+  try {
+    await server.stopDirectionArrow()
+  } catch {
+    toast.add({ severity: 'error', summary: 'Could not stop the direction arrow',
+      detail: server.error || 'The local helper did not respond.', life: 4000 })
+  }
+}
+
+async function changeArrowStopOnArrival(event: Event): Promise<void> {
+  try {
+    await server.setArrowStopOnArrival((event.target as HTMLInputElement).checked)
+  } catch {
+    toast.add({ severity: 'warn', summary: 'Saved for the next arrow',
+      detail: 'The current arrow could not be updated.', life: 4000 })
   }
 }
 
@@ -426,6 +473,29 @@ async function toggleMouseLoop() {
         >
           {{ server.playerPositionTracking ? 'Disable position tracking' : 'Enable position tracking' }}
         </button>
+
+        <label class="arrow-arrival-option">
+          <input
+            type="checkbox"
+            :checked="server.arrowStopOnArrival"
+            @change="changeArrowStopOnArrival"
+          />
+          Turn off 3D arrow on arrival
+        </label>
+
+        <div
+          v-if="server.directionArrow?.active || server.directionArrow?.status === 'error'"
+          class="direction-arrow-status"
+          :class="{ 'direction-arrow-status--error': server.directionArrow.status === 'error' }"
+        >
+          <div class="direction-arrow-status__text">
+            <strong>{{ server.directionArrow.target?.label ?? 'Direction arrow' }}</strong>
+            <span>{{ directionArrowText }}</span>
+          </div>
+          <button type="button" class="action-btn" @click="stopGuiding">
+            {{ server.directionArrow.active ? 'Stop arrow' : 'Dismiss' }}
+          </button>
+        </div>
 
         <!-- Search -->
         <div class="map-sidebar__search">
@@ -832,6 +902,7 @@ async function toggleMouseLoop() {
         :player-position="server.playerPosition?.position ?? null"
         @coords-update="coordsText = $event"
         @map-ready="() => {}"
+        @guide="guideTo"
       />
     </div>
   </div>
@@ -1003,6 +1074,49 @@ async function toggleMouseLoop() {
 .player-position-toggle:hover {
   background: #252535;
   box-shadow: 0 0 7px #22c55e88;
+}
+
+.arrow-arrival-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 10px 8px;
+  color: #9999bb;
+  font-size: 11px;
+  cursor: pointer;
+}
+.arrow-arrival-option input {
+  margin: 0;
+  accent-color: #3ecf8e;
+  cursor: pointer;
+}
+
+.direction-arrow-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 8px;
+  padding: 7px 9px;
+  border: 1px solid rgba(62, 207, 142, 0.4);
+  border-radius: 8px;
+  background: rgba(62, 207, 142, 0.08);
+}
+.direction-arrow-status--error {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.08);
+}
+.direction-arrow-status__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  color: #9999bb;
+  font-size: 11px;
+}
+.direction-arrow-status__text strong {
+  overflow: hidden;
+  color: #e6e6ff;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .map-search-input {

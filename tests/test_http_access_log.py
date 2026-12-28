@@ -34,6 +34,7 @@ class QuietAccessLogTest(unittest.TestCase):
         quiet_paths = (
             "/player-position/state",
             "/player-position/state?verbose=1",
+            "/direction-arrow/state",
             "/game-marker/state",
             "/mouse-loop/state",
             "/autoloop/status",

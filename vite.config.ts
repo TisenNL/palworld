@@ -14,6 +14,7 @@ const helperRoutes = [
   '/ocr-state',
   '/game-marker',
   '/player-position',
+  '/direction-arrow',
   '/mouse-loop',
   '/autoloop',
   '/arena',

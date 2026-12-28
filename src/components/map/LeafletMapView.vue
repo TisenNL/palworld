@@ -27,7 +27,7 @@ import {
 import { getMarkerHtml, clearMarkerHtmlCache } from '@/domain/opggMarkerIcons'
 import { markerDisplayName } from '@/types/opggMarker'
 import type { Marker } from '@/types/opggMarker'
-import type { PlayerPosition } from '@/types/server'
+import type { DirectionTarget, PlayerPosition } from '@/types/server'
 import MarkerPopup from './MarkerPopup.vue'
 
 const props = defineProps<{
@@ -38,6 +38,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   coordsUpdate: [text: string]
   mapReady: []
+  guide: [target: DirectionTarget]
 }>()
 
 const mapStore     = useOpggMapStore()
@@ -303,6 +304,7 @@ function syncSpawnLocations(): void {
   if (!mapInstance || !spawnLocationRenderer) return
   spawnLocationLayer.clearLayers()
   const mapWindow = getMapWindow(props.mapZone)
+  const label = mapStore.selectedSpawnName
   for (const point of mapStore.spawnPoints) {
     const [lat, lng] = toLatLng(mapWindow, point.gameX, point.gameY)
     const fillColor =
@@ -314,8 +316,13 @@ function syncSpawnLocations(): void {
       color: '#17171b',
       fillColor,
       fillOpacity: 0.95,
-      interactive: false,
-    }).addTo(spawnLocationLayer)
+    })
+      .bindTooltip(`${label} · click to guide me here`, { direction: 'top', offset: [0, -6] })
+      .on('click', (event: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(event)
+        emit('guide', { gameX: point.gameX, gameY: point.gameY, gameZ: null, label })
+      })
+      .addTo(spawnLocationLayer)
   }
 }
 
@@ -575,6 +582,17 @@ function handleMarkIngame() {
   mapStore.markIngame(mapStore.selectedMarker)
 }
 
+function handleGuide() {
+  const marker = mapStore.selectedMarker
+  if (!marker) return
+  emit('guide', {
+    gameX: marker.gameX,
+    gameY: marker.gameY,
+    gameZ: marker.gameZ,
+    label: markerDisplayName(marker),
+  })
+}
+
 // ── Exposed API ───────────────────────────────────────────────────────────
 function zoomIn()  { mapInstance?.zoomIn(1) }
 function zoomOut() { mapInstance?.zoomOut(1) }
@@ -702,6 +720,7 @@ onBeforeUnmount(() => {
           @toggle-checked="handleToggleChecked"
           @toggle-batch="handleToggleBatch"
           @mark-ingame="handleMarkIngame"
+          @guide="handleGuide"
         />
       </div>
     </Teleport>

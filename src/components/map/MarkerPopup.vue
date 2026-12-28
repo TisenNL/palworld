@@ -16,6 +16,7 @@ const emit = defineEmits<{
   toggleChecked: []
   toggleBatch: []
   markIngame: []
+  guide: []
 }>()
 
 const title = computed(() => markerDisplayName(props.marker))
@@ -77,6 +78,20 @@ const level   = computed(() => {
           <line x1="8" y1="12" x2="16" y2="12"/>
         </svg>
         <span>Mark in Game</span>
+      </button>
+
+      <!-- 3D direction arrow over the game -->
+      <button
+        class="marker-popup__btn marker-popup__btn--guide"
+        type="button"
+        title="Show a 3D arrow in game pointing to this location"
+        @click="emit('guide')"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
+             fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+        </svg>
+        <span>Guide me here</span>
       </button>
 
       <!-- Toggle Batch Selection button -->
@@ -254,6 +269,15 @@ const level   = computed(() => {
 .marker-popup__btn--primary:hover {
   background: rgba(97, 175, 239, 0.15);
   color: #8cc2ff;
+}
+
+.marker-popup__btn--guide {
+  color: #3ecf8e;
+}
+
+.marker-popup__btn--guide:hover {
+  background: rgba(62, 207, 142, 0.15);
+  color: #7ff0bd;
 }
 
 .marker-popup__btn--active {

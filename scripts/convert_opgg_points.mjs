@@ -138,6 +138,131 @@ const outCounts   = resolve(ROOT, 'public/opgg-marker-counts.json')
 console.log('Reading points.json...')
 const points = JSON.parse(readFileSync(pointsPath, 'utf-8'))
 
+// ── Nomes oficiais (paldb) ───────────────────────────────────────────────────
+// O op.gg só traz ids internos ("FTPoint1"). O paldb tem os mesmos pontos, nas mesmas
+// coordenadas UE5, com o nome exibido no jogo. O nome vai em `extra.displayName`;
+// `id` e `extra.name` não mudam.
+
+const NAME_MATCH_CM = 5
+
+function readPaldbEntries(path) {
+  const source = readFileSync(resolve(ROOT, path), 'utf-8')
+  const entries = []
+  let start = source.indexOf('{"')
+  while (start >= 0) {
+    let depth = 0
+    let quoted = false
+    let end = start
+    for (; end < source.length; end++) {
+      const char = source[end]
+      if (quoted) {
+        if (char === '\\') end++
+        else if (char === '"') quoted = false
+      } else if (char === '"') quoted = true
+      else if (char === '{') depth++
+      else if (char === '}' && --depth === 0) break
+    }
+    let next = start + 1
+    try {
+      const entry = JSON.parse(source.slice(start, end + 1))
+      if (entry.type && entry.item && (entry.pos || entry.ipos)) {
+        entries.push(entry)
+        next = end + 1
+      }
+    } catch {
+      // trecho de JS que não é um ponto do mapa
+    }
+    start = source.indexOf('{"', next)
+  }
+  return entries
+}
+
+function cleanName(text) {
+  return String(text)
+    .replace(/<[^>]*>/g, '')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const paldbEntries = [
+  ...readPaldbEntries('tools/data/map_data_en.js'),
+  ...readPaldbEntries('tools/data/treemap_data_en.js'),
+]
+const spawnCatalog = JSON.parse(
+  readFileSync(resolve(ROOT, 'public/opgg-spawn-locations/catalog.json'), 'utf-8'),
+)
+const palNames = new Map(spawnCatalog.pals.map((pal) => [pal.id.toLowerCase(), pal.name]))
+const humanNames = new Map()
+for (const human of spawnCatalog.humans) {
+  if (human.name !== human.id) humanNames.set(human.id.toLowerCase(), human.name)
+}
+const NPC_ENTRY_TYPES = ['NPC', 'Black Marketeer', 'Wandering Merchant', 'Arrogant Pal Critic']
+for (const entry of paldbEntries) {
+  if (!NPC_ENTRY_TYPES.includes(entry.type) || !entry.id) continue
+  const name = cleanName(entry.item)
+  if (name && name !== entry.id) humanNames.set(entry.id.toLowerCase(), name)
+}
+
+function nameAt(entryTypes, [gameX, gameY, gameZ = 0]) {
+  const entry = paldbEntries.find(
+    ({ type, pos }) =>
+      pos &&
+      entryTypes.includes(type) &&
+      Math.hypot(pos.X - gameX, pos.Y - gameY, (pos.Z ?? gameZ) - gameZ) < NAME_MATCH_CM,
+  )
+  return entry ? cleanName(entry.item) : null
+}
+
+function regionNameAt([gameX, gameY]) {
+  const { ingameX, ingameY } = toIngamePoint(gameX, gameY, 0)
+  const entry = paldbEntries.find(
+    ({ type, ipos }) =>
+      type === 'Region' && ipos && Math.hypot(ipos.X - ingameX, ipos.Y - ingameY) <= 1.5,
+  )
+  return entry ? cleanName(entry.item) : null
+}
+
+// O dump do paldb traz estas duas sem nome; vieram da lista em paldb.cc/en/Dungeons,
+// associadas pela localização (ilhas isoladas / área inicial).
+const DUNGEON_NAMES = {
+  NAME_RandomDungeon_PvP: 'Isolated Island Cavern',
+  NAME_RandomDungeon_grass01: 'Hillside Cavern',
+}
+
+const POSITION_NAME_TYPES = {
+  FastTravels: ['Fast Travel'],
+  WatchTower: ['Watchtower'],
+  BossTower: ['Tower'],
+  FieldBoss: ['Alpha Pal'],
+  Bounty: ['Bounty'],
+  Note: ['Journals'],
+}
+
+function officialName(type, group, subtype, coords, extra) {
+  if (type === 'RegionName') return regionNameAt(coords)
+  if (type === 'Predator') {
+    return palNames.get(String(extra.name).replace(/^PREDATOR_/, '').toLowerCase()) ?? null
+  }
+  if (type === 'Dungeon') {
+    if (subtype !== 'fixed') {
+      const name = DUNGEON_NAMES[extra.name] ?? nameAt(['Dungeon'], coords)
+      return name === '???' ? null : name
+    }
+    const boss = nameAt(['Alpha Pal'], coords)
+    return boss ? `${boss} Dungeon` : null
+  }
+  if (group === 'npc') {
+    return nameAt(NPC_ENTRY_TYPES, coords) ?? humanNames.get(String(extra.name).toLowerCase()) ?? null
+  }
+  const entryTypes = POSITION_NAME_TYPES[type]
+  return entryTypes ? nameAt(entryTypes, coords) : null
+}
+
+const unnamed = {}
+
 const palpagosMarkers = []
 const worldtreeMarkers = []
 const counts = { palpagos: {}, worldtree: {} }
@@ -176,6 +301,9 @@ function addMarker(type, group, subtype, coords, extra) {
   const { ingameX, ingameY, ingameZ } = toIngamePoint(gameX, gameY, gameZ)
   const id = makeId(type, lat, lng)
   const zone = tree ? 'worldtree' : 'palpagos'
+  const displayName = officialName(type, group, subtype, coords, extra ?? {})
+  if (displayName) extra = { ...extra, displayName }
+  else if (extra?.name) (unnamed[type] ??= new Set()).add(extra.name)
 
   const marker = {
     id,
@@ -500,6 +628,11 @@ const wtEgg = counts.worldtree['Eggs'] ?? 0
 console.log(`  Lifmunk Effigy (Palpagos): ${palEffigy} (expected 407 total effigies)`)
 console.log(`  Eggs (World Tree):          ${wtEgg} (expected 30 World Tree Eggs)`)
 console.log(`  LootTower (Palpagos):       ${counts.palpagos['LootTower'] ?? 0} (expected 106)`)
+
+console.log('\n── No official name ──')
+for (const [type, names] of Object.entries(unnamed)) {
+  console.log(`  ${type}: ${[...names].join(', ')}`)
+}
 
 console.log('\n✅ Done!')
 console.log(`  ${outPalpagos}`)

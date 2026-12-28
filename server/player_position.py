@@ -10,6 +10,7 @@ import struct
 import threading
 import time
 from ctypes import wintypes
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Optional
@@ -41,6 +42,12 @@ FIRST_OBJECT_POINTER_OFFSET = 0x2D0
 ACTOR_ROOT_COMPONENT_OFFSET = 0x198
 # USceneComponent.ComponentToWorld (FTransform) translation.
 LOCATION_VECTOR_OFFSET = 0x260
+# APlayerController.PlayerCameraManager -> CameraCachePrivate (+0x22B0) -> POV (+0x10).
+PLAYER_CONTROLLER_CAMERA_MANAGER_OFFSET = 0x348
+CAMERA_POV_OFFSET = 0x22C0
+CAMERA_POV_ROTATION_OFFSET = 0x18
+CAMERA_POV_FOV_OFFSET = 0x30
+CAMERA_POV_READ_SIZE = 0x34
 PALPAGOS_BOUNDS = (-1_099_400.0, 349_400.0, -724_400.0, 724_400.0)
 WORLD_TREE_BOUNDS = (347_351.5, 689_148.5, -818_197.0, -476_400.0)
 _BUILD_HASH_CACHE: dict[tuple[str, int, int], str] = {}
@@ -438,7 +445,7 @@ def _read_pointer(
     return pointer if _valid_pointer(pointer) else None
 
 
-def _read_local_player_actor_address(
+def _read_local_player_controller(
     world_address: int,
     read_memory: Callable[[int, int], Optional[bytes]],
 ) -> Optional[int]:
@@ -462,10 +469,17 @@ def _read_local_player_actor_address(
     local_player = _read_pointer(local_players_data, read_memory)
     if local_player is None:
         return None
-    player_controller = _read_pointer(
+    return _read_pointer(
         local_player + LOCAL_PLAYER_CONTROLLER_OFFSET,
         read_memory,
     )
+
+
+def _read_local_player_actor_address(
+    world_address: int,
+    read_memory: Callable[[int, int], Optional[bytes]],
+) -> Optional[int]:
+    player_controller = _read_local_player_controller(world_address, read_memory)
     if player_controller is None:
         return None
     return _read_pointer(
@@ -474,11 +488,41 @@ def _read_local_player_actor_address(
     )
 
 
-def _read_player_position(kernel32, handle, actor_address: int) -> Optional[tuple[float, float, float]]:
-    return _read_player_position_from_memory(
-        actor_address,
-        lambda address, size: _read_process_memory(kernel32, handle, address, size),
+@dataclass(frozen=True)
+class CameraView:
+    """Camera orientation in Unreal degrees (yaw 0 = +X, 90 = +Y; negative pitch looks down)."""
+
+    pitch: float
+    yaw: float
+    fov: float
+
+
+@dataclass(frozen=True)
+class PlayerView:
+    position: tuple[float, float, float]
+    camera: CameraView
+
+
+def _read_camera_from_memory(
+    player_controller: int,
+    read_memory: Callable[[int, int], Optional[bytes]],
+) -> Optional[CameraView]:
+    manager = _read_pointer(
+        player_controller + PLAYER_CONTROLLER_CAMERA_MANAGER_OFFSET,
+        read_memory,
     )
+    if manager is None:
+        return None
+    raw = read_memory(manager + CAMERA_POV_OFFSET, CAMERA_POV_READ_SIZE)
+    if raw is None or len(raw) != CAMERA_POV_READ_SIZE:
+        return None
+    pitch, yaw, roll = struct.unpack_from("<ddd", raw, CAMERA_POV_ROTATION_OFFSET)
+    fov = struct.unpack_from("<f", raw, CAMERA_POV_FOV_OFFSET)[0]
+    if not all(math.isfinite(value) for value in (pitch, yaw, roll, fov)):
+        return None
+    if max(abs(pitch), abs(yaw), abs(roll)) > 360.0 or not 5.0 <= fov <= 170.0:
+        return None
+    return CameraView(pitch=(pitch + 180.0) % 360.0 - 180.0, yaw=yaw, fov=fov)
 
 
 def probe_palworld_process(
@@ -516,15 +560,81 @@ def probe_palworld_process(
     )
 
 
-def read_palworld_position() -> dict:
-    """Read the validated player location from the supported game build without writing memory."""
+class _GameSession:
+    """Open read-only handle to one game process whose build was already validated."""
+
+    def __init__(self, kernel32, handle, pid: int, world_global: int) -> None:
+        self._kernel32 = kernel32
+        self._handle = handle
+        self.pid = pid
+        self.world_global = world_global
+
+    def read_memory(self, address: int, size: int) -> Optional[bytes]:
+        if not self._handle:
+            return None
+        return _read_process_memory(self._kernel32, self._handle, address, size)
+
+    def close(self) -> None:
+        handle, self._handle = self._handle, None
+        if handle:
+            self._kernel32.CloseHandle(handle)
+
+
+def _validated_world_global(kernel32, handle, pid: int) -> tuple[Optional[int], Optional[dict]]:
+    """Return the GWorld address, or the status explaining why this build cannot be read."""
+
+    def failure(status: str, error: str) -> tuple[None, dict]:
+        return None, _position_status(
+            status,
+            pid=pid,
+            process_found=True,
+            read_access=True,
+            error=error,
+        )
+
+    executable = _process_image_path(kernel32, handle)
+    if executable is None:
+        return failure("probe_error", "Could not identify the game executable")
+    if not _is_supported_executable(executable):
+        return failure(
+            "unsupported_build",
+            "This Palworld build has not been validated for live position reading",
+        )
+    signature_rva = _find_gworld_signature_rva(executable)
+    if signature_rva is None:
+        return failure(
+            "probe_error",
+            "Could not locate a unique validated Unreal world signature",
+        )
+    module_base = _process_module_base(kernel32, pid, executable)
+    if module_base is None:
+        return failure(
+            "probe_error",
+            "Could not locate the Palworld module in the game process",
+        )
+    instruction = _read_process_memory(kernel32, handle, module_base + signature_rva, 9)
+    if (
+        instruction is None
+        or instruction[:3] != GWORLD_SIGNATURE_PREFIX
+        or instruction[7:9] != GWORLD_SIGNATURE_SUFFIX
+    ):
+        return failure(
+            "unsupported_build",
+            "The loaded Palworld module does not match its validated world signature",
+        )
+    displacement = struct.unpack_from("<i", instruction, 3)[0]
+    return module_base + signature_rva + 7 + displacement, None
+
+
+def _open_game_session() -> tuple[Optional[_GameSession], Optional[dict]]:
+    """Open and validate the running game. Exactly one element of the result is set."""
     if os.name != "nt":
-        return _position_status(
+        return None, _position_status(
             "unsupported",
             error="Live player position is available on Windows only",
         )
     if ctypes.sizeof(ctypes.c_void_p) != 8:
-        return _position_status(
+        return None, _position_status(
             "unsupported",
             error="Live player position requires a 64-bit Python helper",
         )
@@ -540,7 +650,7 @@ def read_palworld_position() -> dict:
         if name.casefold() == PALWORLD_PROCESS_NAME.casefold()
     ]
     if not candidates:
-        return _position_status("not_running", error="Palworld is not running")
+        return None, _position_status("not_running", error="Palworld is not running")
 
     open_errors: list[int] = []
     for pid in candidates:
@@ -552,113 +662,146 @@ def read_palworld_position() -> dict:
         if not handle:
             open_errors.append(ctypes.get_last_error())
             continue
+        world_global = None
         try:
-            executable = _process_image_path(kernel32, handle)
-            if executable is None:
-                return _position_status(
-                    "probe_error",
-                    pid=pid,
-                    process_found=True,
-                    read_access=True,
-                    error="Could not identify the game executable",
-                )
-            if not _is_supported_executable(executable):
-                return _position_status(
-                    "unsupported_build",
-                    pid=pid,
-                    process_found=True,
-                    read_access=True,
-                    error="This Palworld build has not been validated for live position reading",
-                )
-
-            signature_rva = _find_gworld_signature_rva(executable)
-            if signature_rva is None:
-                return _position_status(
-                    "probe_error",
-                    pid=pid,
-                    process_found=True,
-                    read_access=True,
-                    error="Could not locate a unique validated Unreal world signature",
-                )
-            module_base = _process_module_base(kernel32, pid, executable)
-            if module_base is None:
-                return _position_status(
-                    "probe_error",
-                    pid=pid,
-                    process_found=True,
-                    read_access=True,
-                    error="Could not locate the Palworld module in the game process",
-                )
-
-            def read_memory(address: int, size: int) -> Optional[bytes]:
-                return _read_process_memory(kernel32, handle, address, size)
-
-            instruction = read_memory(module_base + signature_rva, 9)
-            if (
-                instruction is None
-                or instruction[:3] != GWORLD_SIGNATURE_PREFIX
-                or instruction[7:9] != GWORLD_SIGNATURE_SUFFIX
-            ):
-                return _position_status(
-                    "unsupported_build",
-                    pid=pid,
-                    process_found=True,
-                    read_access=True,
-                    error="The loaded Palworld module does not match its validated world signature",
-                )
-            displacement = struct.unpack_from("<i", instruction, 3)[0]
-            world_global = module_base + signature_rva + 7 + displacement
-            world_address = _read_pointer(world_global, read_memory)
-            actor_address = (
-                _read_local_player_actor_address(world_address, read_memory)
-                if world_address is not None
-                else None
-            )
-            if actor_address is None:
-                return _position_status(
-                    "waiting_for_player",
-                    pid=pid,
-                    process_found=True,
-                    read_access=True,
-                    error="Waiting for the local player character to be available",
-                )
-            position = _read_player_position(kernel32, handle, actor_address)
-            if position is None:
-                return _position_status(
-                    "invalid_position",
-                    pid=pid,
-                    process_found=True,
-                    read_access=True,
-                    error="The current player reference or coordinates could not be validated",
-                )
-            x, y, z = position
-            return _position_status(
-                "ready",
-                pid=pid,
-                process_found=True,
-                read_access=True,
-                position={
-                    "gameX": x,
-                    "gameY": y,
-                    "gameZ": z,
-                    "mapZone": _position_zone(x, y),
-                    "updatedAt": datetime.now().astimezone().isoformat(),
-                },
-            )
+            world_global, failure = _validated_world_global(kernel32, handle, pid)
+            if world_global is None:
+                return None, failure
+            return _GameSession(kernel32, handle, pid, world_global), None
         finally:
-            kernel32.CloseHandle(handle)
+            if world_global is None:
+                kernel32.CloseHandle(handle)
 
-    if open_errors and all(error == ERROR_ACCESS_DENIED for error in open_errors):
-        return _position_status(
+    if all(error == ERROR_ACCESS_DENIED for error in open_errors):
+        return None, _position_status(
             "access_denied",
             pid=candidates[0],
             process_found=True,
             error="Access denied while opening Palworld for read-only access",
         )
-    error_code = open_errors[0] if open_errors else 0
-    return _position_status(
+    return None, _position_status(
         "probe_error",
         pid=candidates[0],
         process_found=True,
-        error=f"Could not open the game process (Windows error {error_code})",
+        error=f"Could not open the game process (Windows error {open_errors[0]})",
     )
+
+
+def read_palworld_position() -> dict:
+    """Read the validated player location from the supported game build without writing memory."""
+    session, failure = _open_game_session()
+    if session is None:
+        return failure or _position_status("probe_error", error="Player position unavailable")
+    try:
+        world_address = _read_pointer(session.world_global, session.read_memory)
+        actor_address = (
+            _read_local_player_actor_address(world_address, session.read_memory)
+            if world_address is not None
+            else None
+        )
+        if actor_address is None:
+            return _position_status(
+                "waiting_for_player",
+                pid=session.pid,
+                process_found=True,
+                read_access=True,
+                error="Waiting for the local player character to be available",
+            )
+        position = _read_player_position_from_memory(actor_address, session.read_memory)
+        if position is None:
+            return _position_status(
+                "invalid_position",
+                pid=session.pid,
+                process_found=True,
+                read_access=True,
+                error="The current player reference or coordinates could not be validated",
+            )
+        x, y, z = position
+        return _position_status(
+            "ready",
+            pid=session.pid,
+            process_found=True,
+            read_access=True,
+            position={
+                "gameX": x,
+                "gameY": y,
+                "gameZ": z,
+                "mapZone": _position_zone(x, y),
+                "updatedAt": datetime.now().astimezone().isoformat(),
+            },
+        )
+    finally:
+        session.close()
+
+
+class PlayerViewReader:
+    """Per-frame reader of player position and camera that keeps one validated session open.
+
+    Not thread-safe: create, use and close it from the same thread.
+    """
+
+    RETRY_SECONDS = 1.0
+    STALE_SECONDS = 2.0
+
+    def __init__(
+        self,
+        open_session: Optional[
+            Callable[[], tuple[Optional[_GameSession], Optional[dict]]]
+        ] = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._open_session = open_session or _open_game_session
+        self._clock = clock
+        self._session: Optional[_GameSession] = None
+        self._retry_at = -math.inf
+        self._last_success = 0.0
+        self.error = ""
+
+    def read(self) -> Optional[PlayerView]:
+        now = self._clock()
+        if self._session is None:
+            if now < self._retry_at:
+                return None
+            self._retry_at = now + self.RETRY_SECONDS
+            try:
+                self._session, failure = self._open_session()
+            except OSError as exc:
+                self.error = str(exc)
+                return None
+            if self._session is None:
+                self.error = str((failure or {}).get("error") or "Player position unavailable")
+                return None
+            self._last_success = now
+        view = self._read_view(self._session)
+        if view is not None:
+            self._last_success = now
+            self.error = ""
+            return view
+        self.error = "Waiting for the local player character to be available"
+        # Reads on a handle to a closed game just fail, so reopen to notice that it exited.
+        if now - self._last_success > self.STALE_SECONDS:
+            self.close()
+        return None
+
+    def close(self) -> None:
+        session, self._session = self._session, None
+        if session is not None:
+            session.close()
+
+    @staticmethod
+    def _read_view(session: _GameSession) -> Optional[PlayerView]:
+        read_memory = session.read_memory
+        world = _read_pointer(session.world_global, read_memory)
+        if world is None:
+            return None
+        controller = _read_local_player_controller(world, read_memory)
+        if controller is None:
+            return None
+        actor = _read_pointer(controller + PLAYER_CONTROLLER_PAWN_OFFSET, read_memory)
+        if actor is None:
+            return None
+        position = _read_player_position_from_memory(actor, read_memory)
+        camera = _read_camera_from_memory(controller, read_memory)
+        if position is None or camera is None:
+            return None
+        return PlayerView(position=position, camera=camera)

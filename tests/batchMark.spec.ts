@@ -1,15 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 import { useServerHudStore } from '../src/stores/serverHud'
 import type { BatchQueueItem } from '../src/types/batch'
-import type { GameMarkerState } from '../src/types/server'
+import type { DirectionArrowState, DirectionTarget, GameMarkerState } from '../src/types/server'
 
 const apiMocks = vi.hoisted(() => ({
   startGameMarker: vi.fn<(x: number, y: number, dryRun?: boolean) => Promise<void>>(),
   getGameMarkerState: vi.fn<() => Promise<unknown>>(),
   getPlayerPositionState: vi.fn<() => Promise<unknown>>(),
   cancelGameMarker: vi.fn<() => Promise<void>>(),
+  startDirectionArrow:
+    vi.fn<(target: DirectionTarget, stopOnArrival: boolean) => Promise<DirectionArrowState>>(),
+  setDirectionArrowStopOnArrival: vi.fn<(enabled: boolean) => Promise<DirectionArrowState>>(),
+  stopDirectionArrow: vi.fn<() => Promise<DirectionArrowState>>(),
+  getDirectionArrowState: vi.fn<() => Promise<DirectionArrowState>>(),
 }))
 
 vi.mock('../src/services/api', () => ({ api: apiMocks }))
@@ -103,6 +108,95 @@ describe('serverHud batch mark queue', () => {
     expect(localStorage.getItem('palworld:map:player-position-tracking')).toBe('false')
     expect(apiMocks.getPlayerPositionState).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
+  })
+
+  describe('direction arrow', () => {
+    const target: DirectionTarget = { gameX: 100, gameY: 200, gameZ: null, label: 'Chillet' }
+    const arrowState = (overrides: Partial<DirectionArrowState> = {}): DirectionArrowState => ({
+      ok: true,
+      active: true,
+      status: 'guiding',
+      target,
+      distanceMeters: 45,
+      message: '',
+      error: '',
+      ...overrides,
+    })
+    const idle = arrowState({ active: false, status: 'idle', target: null, distanceMeters: null })
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      apiMocks.startDirectionArrow.mockResolvedValue(arrowState({ status: 'waiting' }))
+      apiMocks.getDirectionArrowState.mockResolvedValue(arrowState())
+      apiMocks.stopDirectionArrow.mockResolvedValue(idle)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('polls while the arrow is active and survives a transient failure', async () => {
+      const store = useServerHudStore()
+      await store.startDirectionArrow(target)
+      expect(apiMocks.startDirectionArrow).toHaveBeenCalledWith(target, true)
+      expect(store.directionArrow?.status).toBe('waiting')
+
+      apiMocks.getDirectionArrowState.mockRejectedValueOnce(new Error('offline'))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(store.directionArrow?.status).toBe('waiting')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(store.directionArrow?.status).toBe('guiding')
+
+      await store.stopDirectionArrow()
+      const calls = apiMocks.getDirectionArrowState.mock.calls.length
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(store.directionArrow?.active).toBe(false)
+      expect(apiMocks.getDirectionArrowState).toHaveBeenCalledTimes(calls)
+    })
+
+    it('ignores a poll that was in flight when the arrow was stopped', async () => {
+      const store = useServerHudStore()
+      await store.startDirectionArrow(target)
+      let finishPoll: (state: DirectionArrowState) => void = () => undefined
+      apiMocks.getDirectionArrowState.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishPoll = resolve
+        }),
+      )
+      await vi.advanceTimersByTimeAsync(1_000)
+      await store.stopDirectionArrow()
+      finishPoll(arrowState())
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(store.directionArrow?.active).toBe(false)
+      expect(apiMocks.getDirectionArrowState).toHaveBeenCalledTimes(1)
+    })
+
+    it('remembers the arrival option and applies it to the active arrow', async () => {
+      const store = useServerHudStore()
+      expect(store.arrowStopOnArrival).toBe(true)
+      await store.setArrowStopOnArrival(false)
+      expect(apiMocks.setDirectionArrowStopOnArrival).not.toHaveBeenCalled()
+
+      setActivePinia(createPinia())
+      const reloaded = useServerHudStore()
+      expect(reloaded.arrowStopOnArrival).toBe(false)
+      await reloaded.startDirectionArrow(target)
+      expect(apiMocks.startDirectionArrow).toHaveBeenLastCalledWith(target, false)
+
+      apiMocks.setDirectionArrowStopOnArrival.mockResolvedValue(arrowState())
+      await reloaded.setArrowStopOnArrival(true)
+      expect(apiMocks.setDirectionArrowStopOnArrival).toHaveBeenCalledWith(true)
+      await reloaded.stopDirectionArrow()
+    })
+
+    it('exposes the helper error when the arrow cannot start', async () => {
+      const store = useServerHudStore()
+      apiMocks.startDirectionArrow.mockRejectedValueOnce(new Error('requires Windows'))
+      await expect(store.startDirectionArrow(target)).rejects.toThrow('requires Windows')
+      expect(store.error).toBe('requires Windows')
+      expect(store.directionArrow).toBeNull()
+    })
   })
 
   describe('enqueueBatch', () => {

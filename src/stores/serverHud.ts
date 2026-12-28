@@ -12,6 +12,8 @@ import {
 } from '@/types/batch'
 import type { CoordinateItem } from '@/types/data'
 import type {
+  DirectionArrowState,
+  DirectionTarget,
   GameMarkerState,
   HealthState,
   MouseLoopState,
@@ -22,6 +24,7 @@ import type {
 
 const BATCH_QUEUE_KEY = 'palworld:map:mark-queue'
 const PLAYER_POSITION_TRACKING_KEY = 'palworld:map:player-position-tracking'
+const ARROW_STOP_ON_ARRIVAL_KEY = 'palworld:map:arrow-stop-on-arrival'
 const MARK_MAX_RETRIES = 3
 const MARK_RETRY_DELAY_MS = 800
 /** Segurança contra travamento: automação que nunca chega a um status terminal */
@@ -51,6 +54,15 @@ function loadPlayerPositionTracking(): boolean {
   }
 }
 
+function loadArrowStopOnArrival(): boolean {
+  try {
+    return localStorage.getItem(ARROW_STOP_ON_ARRIVAL_KEY) !== 'false'
+  } catch (cause) {
+    console.warn('Failed to read direction arrow preference:', cause)
+    return true
+  }
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
 }
@@ -63,11 +75,15 @@ export const useServerHudStore = defineStore('serverHud', () => {
   const mouseLoop = ref<MouseLoopState | null>(null)
   const playerPosition = ref<PlayerPositionState | null>(null)
   const playerPositionTracking = ref(loadPlayerPositionTracking())
+  const directionArrow = ref<DirectionArrowState | null>(null)
+  const arrowStopOnArrival = ref(loadArrowStopOnArrival())
   const error = ref('')
   let timer: number | undefined
   let gameMarkerTimer: number | undefined
   let mouseLoopTimer: number | undefined
   let playerPositionTimer: number | undefined
+  let directionArrowTimer: number | undefined
+  let directionArrowRequest = 0
   let pollingGameMarker = false
   let pollingMouseLoop = false
   let pollingPlayerPosition = false
@@ -167,6 +183,74 @@ export const useServerHudStore = defineStore('serverHud', () => {
     } else {
       stopPlayerPositionPolling()
       playerPosition.value = null
+    }
+  }
+
+  function stopDirectionArrowPolling(): void {
+    directionArrowRequest++
+    window.clearTimeout(directionArrowTimer)
+    directionArrowTimer = undefined
+  }
+
+  /** Só a requisição mais recente aplica estado: start/stop invalidam polls em voo. */
+  async function syncDirectionArrow(
+    load: () => Promise<DirectionArrowState>,
+  ): Promise<void> {
+    stopDirectionArrowPolling()
+    const requestId = directionArrowRequest
+    try {
+      const state = await load()
+      if (requestId === directionArrowRequest) directionArrow.value = state
+    } finally {
+      if (requestId === directionArrowRequest && directionArrow.value?.active) {
+        directionArrowTimer = window.setTimeout(() => void pollDirectionArrow(), 1_000)
+      }
+    }
+  }
+
+  async function pollDirectionArrow(): Promise<void> {
+    try {
+      await syncDirectionArrow(api.getDirectionArrowState)
+    } catch {
+      // Helper offline: mantém o último estado e tenta de novo enquanto a seta estiver ativa
+    }
+  }
+
+  async function startDirectionArrow(target: DirectionTarget): Promise<void> {
+    error.value = ''
+    try {
+      await syncDirectionArrow(() => api.startDirectionArrow(target, arrowStopOnArrival.value))
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : 'Direction arrow failed'
+      throw cause
+    }
+  }
+
+  async function stopDirectionArrow(): Promise<void> {
+    error.value = ''
+    try {
+      await syncDirectionArrow(api.stopDirectionArrow)
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : 'Direction arrow failed'
+      throw cause
+    }
+  }
+
+  /** Salva o padrão e o aplica também à seta que já estiver ativa. */
+  async function setArrowStopOnArrival(enabled: boolean): Promise<void> {
+    arrowStopOnArrival.value = enabled
+    try {
+      localStorage.setItem(ARROW_STOP_ON_ARRIVAL_KEY, String(enabled))
+    } catch (cause) {
+      console.warn('Failed to save direction arrow preference:', cause)
+    }
+    if (!directionArrow.value?.active) return
+    error.value = ''
+    try {
+      await syncDirectionArrow(() => api.setDirectionArrowStopOnArrival(enabled))
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : 'Direction arrow failed'
+      throw cause
     }
   }
 
@@ -435,6 +519,7 @@ export const useServerHudStore = defineStore('serverHud', () => {
     stopGameMarkerPolling()
     stopMouseLoopPolling()
     stopPlayerPositionPolling()
+    stopDirectionArrowPolling()
   })
 
   return {
@@ -448,6 +533,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
     mouseLoopBusy,
     playerPosition,
     playerPositionTracking,
+    directionArrow,
+    arrowStopOnArrival,
     error,
     batchQueue,
     batchRunning,
@@ -469,6 +556,11 @@ export const useServerHudStore = defineStore('serverHud', () => {
     startPlayerPositionPolling,
     stopPlayerPositionPolling,
     setPlayerPositionTracking,
+    pollDirectionArrow,
+    stopDirectionArrowPolling,
+    startDirectionArrow,
+    stopDirectionArrow,
+    setArrowStopOnArrival,
     waitForGameMarkerDone,
     runSingleMark,
     enqueueBatch,

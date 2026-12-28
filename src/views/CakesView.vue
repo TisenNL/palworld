@@ -295,9 +295,26 @@ function applyPurchase(): void {
 
       <header class="scene-top">
         <div class="title-block">
-          <p class="eyebrow">Palworld kitchen</p>
           <h1>Cake calculator</h1>
         </div>
+        <nav class="recipe-rail" aria-label="Recipes">
+          <button
+            v-for="item in cake.recipes"
+            :key="item.id"
+            type="button"
+            class="recipe-tile"
+            :class="{ active: cake.recipeId === item.id }"
+            :style="{ '--tile-tint': recipeMeta[item.id]?.tint ?? '#fbbf24' }"
+            :title="`${item.label} — ${recipeMeta[item.id]?.blurb ?? ''}`"
+            :aria-pressed="cake.recipeId === item.id"
+            @click="cake.recipeId = item.id"
+          >
+            <span class="tile-swatch" />
+            <span class="tile-copy">
+              <strong>{{ item.label }}</strong>
+            </span>
+          </button>
+        </nav>
         <div class="top-actions">
           <Button
             label="Reset prices"
@@ -317,35 +334,20 @@ function applyPurchase(): void {
         </div>
       </header>
 
-      <nav class="recipe-rail" aria-label="Recipes">
-        <button
-          v-for="item in cake.recipes"
-          :key="item.id"
-          type="button"
-          class="recipe-tile"
-          :class="{ active: cake.recipeId === item.id }"
-          :style="{ '--tile-tint': recipeMeta[item.id]?.tint ?? '#fbbf24' }"
-          @click="cake.recipeId = item.id"
-        >
-          <span class="tile-swatch" />
-          <span class="tile-copy">
-            <strong>{{ item.label }}</strong>
-            <small>{{ recipeMeta[item.id]?.blurb }}</small>
-          </span>
-        </button>
-      </nav>
-
       <div class="scene-body">
         <section class="hero-card">
-          <div class="cake-art" aria-hidden="true">
-            <img :src="activeMeta.icon" :alt="`${cake.recipe.label} icon`" />
-          </div>
-
           <div class="hero-copy">
-            <p class="hero-kicker">{{ activeMeta.blurb }}</p>
-            <div class="hero-count">
-              <strong>{{ fmt(cake.result.amount) }}</strong>
-              <span>cakes ready</span>
+            <div class="hero-summary">
+              <div class="hero-result">
+                <p class="hero-kicker">{{ activeMeta.blurb }}</p>
+                <div class="hero-count">
+                  <strong>{{ fmt(cake.result.amount) }}</strong>
+                  <span>cakes ready</span>
+                </div>
+              </div>
+              <div class="cake-art" aria-hidden="true">
+                <img :src="activeMeta.icon" :alt="`${cake.recipe.label} icon`" />
+              </div>
             </div>
             <div class="hero-meter">
               <div class="hero-meter-fill" :style="{ width: `${fillRatio * 100}%` }" />
@@ -362,7 +364,7 @@ function applyPurchase(): void {
               Wheat to mill for target:
               <b>{{ fmt(cake.result.wheatNeeded) }}</b>
             </p>
-            <p class="hero-note">{{ cake.recipe.note }}</p>
+            <p class="hero-note" :title="cake.recipe.note">{{ cake.recipe.note }}</p>
           </div>
 
           <div class="hero-inputs">
@@ -394,7 +396,7 @@ function applyPurchase(): void {
 
         <section class="market">
           <div class="market-head">
-            <div>
+            <div class="market-title">
               <h2>Market tray</h2>
               <p>Tune prices and pantry — buys update live.</p>
             </div>
@@ -425,7 +427,7 @@ function applyPurchase(): void {
                   <img :src="card.icon" :alt="`${card.label} icon`" />
                 </span>
                 <div>
-                  <strong>{{ card.label }}</strong>
+                  <strong :title="card.label">{{ card.label }}</strong>
                   <small>{{ card.badge }}</small>
                 </div>
                 <span v-if="(card.buy ?? 0) > 0" class="buy-pill">+{{ fmt(card.buy!) }}</span>
@@ -443,7 +445,7 @@ function applyPurchase(): void {
               </div>
 
               <footer v-if="card.subtotal != null">
-                <div class="item-subtotal">
+                <div class="item-subtotal" :title="`Subtotal: ${fmt(card.subtotal)} gold`">
                   <span>Subtotal</span>
                   <strong>{{ fmt(card.subtotal) }}</strong>
                 </div>
@@ -459,6 +461,10 @@ function applyPurchase(): void {
                   Apply purchase
                 </button>
               </footer>
+              <footer v-else class="derived-footer">
+                <span v-if="card.key === 'flour'">Milled from Wheat · 3 Wheat = 1 Flour</span>
+                <span v-else>Collected from your pantry</span>
+              </footer>
             </article>
           </div>
         </section>
@@ -468,6 +474,7 @@ function applyPurchase(): void {
         v-if="purchaseKey"
         :visible="purchaseOpen"
         modal
+        class="cake-purchase-dialog"
         append-to="body"
         :draggable="false"
         :header="`Apply purchase — ${purchaseCard?.label ?? ''}`"
@@ -613,24 +620,24 @@ function applyPurchase(): void {
 }
 
 .cakes-scene {
-  --pad-y: clamp(0.5rem, 1.4vmin, 1.15rem);
-  --pad-x: clamp(0.75rem, 2.2vw, 1.85rem);
-  --gap: clamp(0.5rem, 1.35vmin, 1.15rem);
-  --radius: clamp(0.75rem, 1.6vmin, 1.35rem);
-  --card-pad: clamp(0.55rem, 1.25vmin, 0.95rem);
+  --pad-y: 10px;
+  --pad-x: 16px;
   --ink: clamp(0.72rem, 1.35vmin, 0.88rem);
   position: relative;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
   gap: var(--gap);
   box-sizing: border-box;
   width: 100%;
   height: 100%;
   max-height: 100%;
   margin: 0;
-  padding: var(--pad-y) var(--pad-x);
   isolation: isolate;
   overflow: hidden;
+  --gap: 10px;
+  --radius: 14px;
+  --card-pad: 12px;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 10px 16px;
 }
 
 .scene-glow {
@@ -652,23 +659,17 @@ function applyPurchase(): void {
 .scene-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
-}
-
-.eyebrow {
-  margin: 0;
-  color: color-mix(in srgb, var(--cake-tint) 75%, #fff);
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  min-width: 0;
 }
 
 .title-block h1 {
-  margin: 2px 0 0;
-  font-size: clamp(1.15rem, 2.6vmin, 1.95rem);
   letter-spacing: -0.04em;
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .top-actions {
@@ -689,21 +690,19 @@ function applyPurchase(): void {
 }
 
 .recipe-rail {
-  display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: clamp(0.35rem, 0.9vmin, 0.65rem);
+  display: flex;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-width: 0;
 }
 
 .recipe-tile {
-  display: grid;
   grid-template-columns: 12px minmax(0, 1fr);
   align-items: center;
-  gap: clamp(0.4rem, 1vmin, 0.7rem);
   min-width: 0;
   overflow: hidden;
-  padding: clamp(0.4rem, 1vmin, 0.7rem) clamp(0.5rem, 1.1vmin, 0.85rem);
   border: 1px solid color-mix(in srgb, var(--tile-tint) 28%, var(--border));
-  border-radius: calc(var(--radius) - 4px);
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -712,15 +711,21 @@ function applyPurchase(): void {
     transform 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease;
+  display: flex;
+  flex: 1 1 auto;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  font: inherit;
 }
 
 .recipe-tile:hover {
-  transform: translateY(-1px);
   border-color: color-mix(in srgb, var(--tile-tint) 55%, var(--border));
+  transform: none;
 }
 
 .recipe-tile.active {
-  border-color: transparent;
   background: linear-gradient(
     145deg,
     color-mix(in srgb, var(--tile-tint) 35%, #0b1220),
@@ -729,52 +734,48 @@ function applyPurchase(): void {
   box-shadow:
     0 10px 24px color-mix(in srgb, var(--tile-tint) 22%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-color: color-mix(in srgb, var(--tile-tint) 75%, transparent);
 }
 
 .tile-swatch {
-  width: 12px;
-  height: 36px;
   border-radius: 999px;
   background: linear-gradient(180deg, #fff8, var(--tile-tint));
   box-shadow: 0 0 12px color-mix(in srgb, var(--tile-tint) 45%, transparent);
+  flex: 0 0 5px;
+  width: 5px;
+  height: 20px;
 }
 
 .tile-copy {
-  display: grid;
   min-width: 0;
   gap: 1px;
   overflow: hidden;
+  display: block;
 }
 
 .tile-copy strong {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.8rem;
-}
-
-.tile-copy small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 0.68rem;
+  font-size: 0.78rem;
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .scene-body {
   display: grid;
-  grid-template-columns: minmax(15rem, 0.82fr) minmax(0, 1.6fr);
   gap: var(--gap);
   min-height: 0;
   height: 100%;
   align-items: stretch;
+  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .hero-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: clamp(0.45rem, 1.2vmin, 0.85rem);
   height: 100%;
   min-height: 0;
   padding: var(--card-pad);
@@ -789,15 +790,19 @@ function applyPurchase(): void {
     linear-gradient(165deg, rgba(255, 255, 255, 0.04), transparent 40%), #0c1424;
   box-shadow: 0 18px 40px rgba(2, 6, 23, 0.35);
   overflow: hidden;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
 }
 
 .cake-art {
-  position: absolute;
   top: 18px;
   right: 18px;
-  width: 88px;
-  height: 78px;
   opacity: 0.95;
+  position: static;
+  flex: 0 0 58px;
+  width: 58px;
+  height: 58px;
 }
 
 .cake-art img {
@@ -810,12 +815,12 @@ function applyPurchase(): void {
 
 .hero-copy {
   display: flex;
-  flex: 0 1 auto;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 2px;
   min-height: 0;
-  padding-right: 96px;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding-right: 0;
 }
 
 .hero-kicker {
@@ -825,24 +830,26 @@ function applyPurchase(): void {
   font-weight: 750;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  margin-bottom: 4px;
 }
 
 .hero-count {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  margin-top: 4px;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 0;
 }
 
 .hero-count strong {
-  font-size: clamp(1.85rem, 5.8vmin, 3.7rem);
   font-weight: 850;
   letter-spacing: -0.06em;
-  line-height: 0.92;
   background: linear-gradient(180deg, #fff, color-mix(in srgb, var(--cake-tint) 70%, #fff));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  font-size: 2.6rem;
+  line-height: 1;
 }
 
 .hero-count span {
@@ -851,11 +858,12 @@ function applyPurchase(): void {
 }
 
 .hero-meter {
-  height: 10px;
   margin-top: 8px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.65);
   overflow: hidden;
+  height: 6px;
+  margin: 2px 0 4px;
 }
 
 .hero-meter-fill {
@@ -866,37 +874,46 @@ function applyPurchase(): void {
 }
 
 .hero-cap {
-  margin: 10px 0 0;
   color: var(--muted);
   font-size: 0.78rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  line-height: 1.3;
 }
 
 .hero-cap b {
   color: var(--text);
+  white-space: nowrap;
 }
 
 .hero-note {
-  margin: 8px 0 0;
   color: color-mix(in srgb, var(--muted) 90%, var(--cake-tint));
   font-size: 0.76rem;
   line-height: 1.4;
+  margin: 2px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--cake-tint) 18%, transparent);
 }
 
 .hero-inputs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   flex: 0 0 auto;
-  gap: 10px;
-  margin-top: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 0;
 }
 
 .soft-field {
   display: grid;
-  gap: 6px;
-  padding: 10px 11px;
   border-radius: 14px;
-  background: rgba(8, 14, 28, 0.45);
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .soft-field > span {
@@ -909,26 +926,32 @@ function applyPurchase(): void {
 
 .soft-field :deep(.p-inputtext),
 .item-fields :deep(.p-inputtext) {
-  padding: 0.4rem 0.55rem;
   font-variant-numeric: tabular-nums;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 8px;
+  font-size: 0.85rem;
 }
 
 .hero-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
   flex: 0 0 auto;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 0;
+  padding-top: 0;
 }
 
 .hero-stats div {
   display: grid;
   gap: 3px;
-  padding: 10px 11px;
-  border-radius: 14px;
   background: color-mix(in srgb, var(--cake-tint) 8%, rgba(8, 14, 28, 0.55));
   border: 1px solid color-mix(in srgb, var(--cake-tint) 18%, transparent);
+  min-width: 0;
+  padding: 8px;
+  border-radius: 9px;
 }
 
 .hero-stats span {
@@ -940,14 +963,13 @@ function applyPurchase(): void {
 }
 
 .hero-stats strong {
-  font-size: 0.95rem;
   font-variant-numeric: tabular-nums;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
 }
 
 .market {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: clamp(0.4rem, 1.1vmin, 0.75rem);
   height: 100%;
   min-height: 0;
   padding: var(--card-pad);
@@ -956,14 +978,18 @@ function applyPurchase(): void {
   background: color-mix(in srgb, #0b1220 92%, var(--cake-tint));
   box-shadow: 0 18px 40px rgba(2, 6, 23, 0.28);
   overflow: hidden;
+  grid-template-rows: 32px minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
 }
 
 .market-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .undo-purchase {
@@ -972,30 +998,37 @@ function applyPurchase(): void {
   gap: 4px;
   color: var(--muted);
   font-size: 0.76rem;
+  min-width: 0;
 }
 
 .market-head h2 {
   margin: 0;
   font-size: 1rem;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .market-head p {
-  margin: 4px 0 0;
   color: var(--muted);
   font-size: 0.76rem;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .market-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-auto-rows: minmax(14rem, 1fr);
-  gap: clamp(0.4rem, 1.15vmin, 0.9rem);
   align-content: stretch;
   min-height: 0;
   height: 100%;
   overflow-y: auto;
   padding: 0;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: auto;
+  gap: 8px;
+  overflow: visible;
 }
 
 .ingredient-card footer {
@@ -1020,15 +1053,17 @@ function applyPurchase(): void {
   margin-left: auto;
   white-space: nowrap;
   min-height: 30px;
-  padding: 5px 8px;
   border: 1px solid color-mix(in srgb, var(--item-tint) 40%, var(--border));
   border-radius: 9px;
-  background: color-mix(in srgb, var(--item-tint) 12%, transparent);
-  color: var(--text);
   font: inherit;
-  font-size: 0.74rem;
   font-weight: 700;
   cursor: pointer;
+  height: 30px;
+  padding: 3px 10px;
+  border-color: var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
 }
 
 .ingredient-apply:hover {
@@ -1173,13 +1208,10 @@ function applyPurchase(): void {
 .ingredient-card {
   display: flex;
   flex-direction: column;
-  gap: clamp(0.35rem, 0.9vmin, 0.6rem);
   min-width: 0;
   height: 100%;
   min-height: 0;
-  padding: clamp(0.55rem, 1.15vmin, 0.85rem);
   border: 1px solid color-mix(in srgb, var(--item-tint) 22%, var(--border));
-  border-radius: calc(var(--radius) - 4px);
   background:
     linear-gradient(160deg, color-mix(in srgb, var(--item-tint) 14%, transparent), transparent 55%),
     rgba(8, 14, 28, 0.55);
@@ -1187,6 +1219,10 @@ function applyPurchase(): void {
     border-color 0.15s ease,
     box-shadow 0.15s ease;
   overflow: hidden;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
 }
 
 .ingredient-card:hover {
@@ -1194,21 +1230,27 @@ function applyPurchase(): void {
 }
 
 .ingredient-card.buying {
-  box-shadow: 0 10px 24px color-mix(in srgb, var(--item-tint) 18%, transparent);
   border-color: color-mix(in srgb, var(--item-tint) 55%, var(--border));
+  box-shadow: none;
 }
 
 .ingredient-card header {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  min-height: 32px;
+  flex: 0 0 auto;
 }
 
 .ingredient-card header > div {
   min-width: 0;
   overflow: hidden;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 6px;
 }
 
 .ingredient-card header strong,
@@ -1219,12 +1261,12 @@ function applyPurchase(): void {
 .item-blob {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
   overflow: hidden;
-  border-radius: 10px;
   background: radial-gradient(circle at 30% 30%, #fff8, transparent 40%), var(--item-tint);
   box-shadow: 0 6px 14px color-mix(in srgb, var(--item-tint) 35%, transparent);
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
 }
 
 .item-blob img {
@@ -1244,13 +1286,13 @@ function applyPurchase(): void {
 
 .ingredient-card strong {
   line-height: 1.2;
-  font-size: 0.82rem;
+  font-size: 0.85rem;
 }
 
 .ingredient-card small {
-  margin-top: 2px;
   color: var(--muted);
-  font-size: 0.66rem;
+  margin-top: 0;
+  font-size: 0.72rem;
 }
 
 .buy-pill {
@@ -1259,27 +1301,29 @@ function applyPurchase(): void {
   padding: 3px 7px;
   border-radius: 999px;
   color: #1a1020;
-  font-size: 0.68rem;
   font-weight: 800;
   background: var(--item-tint);
+  font-size: 0.74rem;
+  white-space: nowrap;
 }
 
 .item-fields {
   display: grid;
-  flex: 1 1 auto;
   align-content: start;
-  gap: 8px;
   min-width: 0;
   min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 0 0 auto;
+  gap: 8px;
 }
 
 .item-fields label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   min-width: 0;
   width: 100%;
-  padding-top: 2px;
+  gap: 3px;
+  padding-top: 0;
 }
 
 .item-fields label > span {
@@ -1295,7 +1339,7 @@ function applyPurchase(): void {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   white-space: nowrap;
-  margin-bottom: 1px;
+  margin-bottom: 0;
 }
 
 .item-fields :deep(.p-inputnumber),
@@ -1312,10 +1356,13 @@ function applyPurchase(): void {
   align-items: center;
   flex: 0 0 auto;
   margin-top: auto;
-  padding: 8px 2px 1px;
   border-top: 1px solid color-mix(in srgb, var(--item-tint) 18%, transparent);
   color: var(--muted);
-  font-size: 0.7rem;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-height: 37px;
+  padding: 6px 0 0;
+  font-size: 0.72rem;
 }
 
 .ingredient-card footer strong {
@@ -1324,11 +1371,103 @@ function applyPurchase(): void {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-height: 600px) {
-  .tile-copy small {
-    display: none;
-  }
+.cakes-scene *,
+.cakes-scene *::before,
+.cakes-scene *::after {
+  box-sizing: border-box;
+}
 
+.title-block,
+.top-actions {
+  flex: 0 0 auto;
+}
+
+.top-actions :deep(.p-button) {
+  min-height: 34px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
+.hero-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hero-result {
+  min-width: 0;
+}
+
+.soft-field :deep(.p-inputnumber),
+.item-fields :deep(.p-inputnumber) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.hero-stats span,
+.item-fields span {
+  font-size: 0.7rem;
+}
+
+.market-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.undo-purchase > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-purchase :deep(.p-button) {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 3px 8px;
+}
+
+.item-fields label:only-child {
+  grid-column: 1 / -1;
+}
+
+.ingredient-card.buying .ingredient-apply {
+  border-color: color-mix(in srgb, var(--item-tint) 55%, var(--border));
+  background: color-mix(in srgb, var(--item-tint) 20%, transparent);
+  color: var(--text);
+}
+
+.ingredient-card .ingredient-apply:hover {
+  background: color-mix(in srgb, var(--item-tint) 30%, transparent);
+  color: var(--text);
+}
+
+.recipe-tile:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 2px;
+}
+
+:global(.cake-purchase-dialog) {
+  max-height: calc(100dvh - 16px);
+  margin: 8px;
+}
+
+:global(.cake-purchase-dialog .p-dialog-header) {
+  padding: 12px 16px 8px;
+}
+
+:global(.cake-purchase-dialog .p-dialog-content) {
+  padding: 8px 16px;
+}
+
+:global(.cake-purchase-dialog .p-dialog-footer) {
+  padding: 8px 16px 12px;
+}
+
+@media (max-height: 600px) {
   .hero-copy {
     padding-right: 0;
   }
@@ -1362,25 +1501,30 @@ function applyPurchase(): void {
   }
 
   .recipe-rail {
+    display: grid;
+    grid-row: 2;
+    grid-column: 1 / -1;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .scene-body {
-    grid-template-columns: 1fr;
     height: auto;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
   }
 
   .hero-card,
   .market {
     height: auto;
-    min-height: min(48vh, 26rem);
+    min-height: 0;
   }
 
   .market-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
-    grid-auto-rows: minmax(9rem, auto);
     height: auto;
     overflow: visible;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: minmax(9rem, auto);
   }
 
   .ingredient-card header {
@@ -1398,22 +1542,50 @@ function applyPurchase(): void {
   }
 
   .ingredient-card small {
-    font-size: 0.6rem;
+    font-size: 0.72rem;
   }
 
   .item-fields span {
-    font-size: 0.58rem;
+    font-size: 0.7rem;
+  }
+
+  .ingredient-card header strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .scene-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .hero-card {
+    gap: 14px;
+  }
+
+  .market {
+    grid-template-rows: auto auto;
+  }
+
+  .market-head {
+    flex-wrap: wrap;
+  }
+
+  .ingredient-card footer {
+    flex-wrap: wrap;
   }
 }
 
 @media (max-width: 640px) {
   .recipe-rail {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .scene-top {
     align-items: start;
     flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .top-actions {
@@ -1424,20 +1596,271 @@ function applyPurchase(): void {
     flex: 1;
   }
 
-  .hero-inputs,
+  .hero-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .hero-stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .hero-stats div {
+    padding: 6px;
+  }
+
+  .hero-stats strong {
+    font-size: 0.8rem;
   }
 
   .hero-card,
   .market {
     min-height: 0;
   }
+  .cakes-scene {
+    padding: 10px;
+  }
+
+  .market-head p {
+    display: none;
+  }
+
+  .market-head {
+    min-height: 32px;
+    flex-wrap: nowrap;
+  }
 }
 
 @media (min-width: 1600px) {
   .scene-body {
-    grid-template-columns: minmax(20rem, 0.75fr) minmax(0, 1.7fr);
+    grid-template-columns: 360px minmax(0, 1fr);
+  }
+  .cakes-scene {
+    --gap: 12px;
+    --card-pad: 16px;
+    padding: 16px 24px;
+  }
+  .ingredient-card {
+    padding: 16px;
+  }
+  .hero-count strong {
+    font-size: 3.2rem;
+  }
+  .cake-art {
+    flex-basis: 76px;
+    width: 76px;
+    height: 76px;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1279px) {
+  .scene-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+  }
+
+  .recipe-rail {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .scene-body {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .ingredient-card {
+    padding: 8px;
+  }
+
+  .ingredient-card footer {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .market-head p {
+    display: none;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1140px) {
+  .scene-body {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .hero-stats {
+    grid-template-columns: 1fr;
+    gap: 0;
+    border: 1px solid color-mix(in srgb, var(--cake-tint) 18%, transparent);
+    border-radius: 9px;
+  }
+
+  .hero-stats div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .hero-stats strong {
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  .ingredient-card header {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 2px 6px;
+  }
+
+  .ingredient-card .item-blob {
+    grid-row: 1 / 3;
+    width: 26px;
+    height: 26px;
+  }
+
+  .ingredient-card header > div {
+    display: contents;
+  }
+
+  .ingredient-card header strong {
+    grid-column: 2 / 4;
+    grid-row: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ingredient-card header small {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .ingredient-card .buy-pill {
+    grid-column: 3;
+    grid-row: 2;
+    padding: 2px 6px;
+  }
+
+  .ingredient-card footer {
+    gap: 4px;
+  }
+
+  .ingredient-card .ingredient-apply {
+    padding-inline: 7px;
+  }
+
+  .ingredient-card .ingredient-apply .pi {
+    display: none;
+  }
+
+  .item-subtotal {
+    gap: 4px;
+  }
+}
+
+@media (min-width: 1280px) and (min-height: 850px) {
+  .hero-card {
+    justify-content: flex-start;
+    gap: 20px;
+  }
+
+  .hero-inputs {
+    margin-top: auto;
+  }
+
+  .ingredient-card {
+    gap: 16px;
+  }
+
+  .ingredient-card header {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    min-height: 40px;
+  }
+
+  .ingredient-card .item-blob {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ingredient-card strong {
+    font-size: 0.95rem;
+  }
+
+  .ingredient-card footer strong {
+    font-size: 0.95rem;
+  }
+}
+
+@media (min-width: 901px) and (max-height: 580px) {
+  .cakes-scene {
+    padding-block: 6px;
+    --gap: 6px;
+    --card-pad: 8px;
+  }
+
+  .hero-card,
+  .ingredient-card {
+    gap: 5px;
+  }
+
+  .ingredient-card {
+    padding: 7px 10px;
+  }
+
+  .hero-count strong {
+    font-size: 2.2rem;
+  }
+
+  .cake-art {
+    flex-basis: 46px;
+    width: 46px;
+    height: 46px;
+  }
+
+  .hero-note {
+    padding-top: 5px;
+  }
+
+  .market,
+  .market-grid {
+    gap: 6px;
+  }
+}
+
+@media (max-height: 650px) and (min-width: 901px) {
+  .purchase-form {
+    gap: 8px;
+  }
+
+  .purchase-item .item-blob {
+    width: 30px;
+    height: 30px;
+  }
+
+  .purchase-quantity {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+
+  .purchase-quantity input {
+    padding: 5px 8px;
+    height: 32px;
+  }
+
+  .purchase-summary {
+    gap: 5px;
+    padding: 8px 10px;
+  }
+
+  .purchase-warning {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .purchase-shortcuts button {
+    padding: 4px 8px;
   }
 }
 </style>

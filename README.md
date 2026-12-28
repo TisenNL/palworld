@@ -56,6 +56,7 @@ Open **http://127.0.0.1:5173** in your browser. Vite provides hot reload and pro
 | Live player marker (validated Palworld build required) | ✅ |
 | OCR coordinates (requires local helper) | ✅ |
 | HUD marker in-game (requires local helper) | ✅ |
+| 3D direction arrow in-game (requires local helper and a validated Palworld build) | ✅ |
 | Mark-in-game automation (requires local helper) | ✅ |
 | Mouse loop automation (requires local helper) | ✅ |
 | Breeding calculator | ✅ |

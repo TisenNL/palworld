@@ -61,6 +61,38 @@ Build: Steam `27405241`, SHA-256 do exe
 
 Constantes ficam no topo de `player_position.py`.
 
+### Câmera (usada pela seta 3D)
+
+`PlayerViewReader` mantém uma única sessão validada aberta e relê a cadeia a cada quadro (~0,1 ms).
+A partir do mesmo PlayerController:
+
+| Passo | Offset |
+|---|---|
+| PlayerController → `PlayerCameraManager` | `+0x348` |
+| `PlayerCameraManager` → `CameraCachePrivate` (`+0x22B0`) → `POV` (`+0x10`) | `+0x22C0` |
+| `POV.Rotation` (3 `double`: pitch, yaw, roll em graus) | `+0x18` |
+| `POV.FOV` (`float`) | `+0x30` |
+
+Offsets obtidos dos metadados de reflexão do Unreal. Validação ao vivo: pitch/yaw iguais ao
+`ControlRotation` do controller (`+0x308`) girando a câmera, e FOV coerente. Yaw 0 = +X (norte do
+mapa) e cresce em sentido horário, para +Y (leste).
+
+## Seta 3D no jogo
+
+[server/direction_arrow.py](../server/direction_arrow.py) desenha uma janela transparente própria, sempre
+no topo e que ignora mouse e foco (`WS_EX_LAYERED | TRANSPARENT | NOACTIVATE`, `UpdateLayeredWindow`).
+Nada é injetado no jogo.
+
+- Rotas: `POST /direction-arrow/start` (`gameX`, `gameY`, `gameZ` opcional, `label`),
+  `POST /direction-arrow/stop`, `GET /direction-arrow/state`.
+- Ao chegar (até 4 m na horizontal e 6 m na vertical), mostra "Arrived" por 3 s e desliga sozinha.
+  `stopOnArrival: false` no `start`, ou `POST /direction-arrow/options` com a seta ativa, desativa isso.
+- Direção = `atan2(dy, dx) - yaw da câmera`. O prisma 3D é projetado com perspectiva em Python/Pillow.
+- Some quando o Palworld perde o foco, quando o cursor do mouse está visível (menus, mapa e
+  inventário) ou quando o alvo está no outro mapa.
+- Pontos de spawn não têm altitude nos dados: a seta mostra só a distância horizontal.
+- Requer o jogo em janela ou tela cheia sem borda; tela cheia exclusiva cobre qualquer overlay.
+
 ## Como foi descoberto (metodologia, para repetir após update do jogo)
 
 1. Havia só uma coordenada antiga no log do Overwolf; o acesso read-only ao processo foi confirmado.
@@ -77,6 +109,7 @@ Constantes ficam no topo de `player_position.py`.
 2. Reencontrar a assinatura `GWorld` (as constantes `GWORLD_SIGNATURE_*`); se não for única, achar outra
    instrução `mov reg,[rip+rel32]` que referencia o ponteiro global do `UWorld` (ex.: via dump de UE4SS/offset dumper).
 3. Revalidar cada offset da tabela com o jogo parado e depois andando (coordenada coerente com o mapa).
+   Revalidar também os offsets da câmera.
 4. Atualizar hash + constantes, rodar `py -3 -m unittest tests.test_player_position` e o E2E.
    Não usar varredura indiscriminada da memória.
 

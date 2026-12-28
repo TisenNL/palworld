@@ -15,6 +15,7 @@ import { progressSchema, type ProgressPayload } from '@/types/progress'
 import {
   arenaLoopStateSchema,
   autoLoopStateSchema,
+  directionArrowStateSchema,
   gameMarkerStateSchema,
   healthSchema,
   mouseLoopStateSchema,
@@ -22,6 +23,8 @@ import {
   playerPositionStateSchema,
   type ArenaLoopState,
   type AutoLoopState,
+  type DirectionArrowState,
+  type DirectionTarget,
   type GameMarkerState,
   type HealthState,
   type MouseLoopState,
@@ -119,6 +122,25 @@ export const api = {
     json('/game-marker/state', gameMarkerStateSchema, { cache: 'no-store' }),
   getPlayerPositionState: (): Promise<PlayerPositionState> =>
     json('/player-position/state', playerPositionStateSchema, { cache: 'no-store' }),
+  startDirectionArrow: (
+    target: DirectionTarget,
+    stopOnArrival: boolean,
+  ): Promise<DirectionArrowState> =>
+    json('/direction-arrow/start', directionArrowStateSchema, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...target, stopOnArrival }),
+    }),
+  setDirectionArrowStopOnArrival: (stopOnArrival: boolean): Promise<DirectionArrowState> =>
+    json('/direction-arrow/options', directionArrowStateSchema, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stopOnArrival }),
+    }),
+  stopDirectionArrow: (): Promise<DirectionArrowState> =>
+    json('/direction-arrow/stop', directionArrowStateSchema, { method: 'POST' }),
+  getDirectionArrowState: (): Promise<DirectionArrowState> =>
+    json('/direction-arrow/state', directionArrowStateSchema, { cache: 'no-store' }),
   cancelGameMarker: async (): Promise<void> => {
     await request('/game-marker/cancel', { method: 'POST' })
   },

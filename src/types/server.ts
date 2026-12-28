@@ -101,6 +101,23 @@ export const playerPositionStateSchema = z.object({
   error: z.string(),
 })
 
+export const directionArrowStateSchema = z.object({
+  ok: z.boolean(),
+  active: z.boolean(),
+  status: z.enum(['idle', 'waiting', 'guiding', 'hidden', 'wrong_zone', 'error']),
+  target: z
+    .object({
+      gameX: z.number(),
+      gameY: z.number(),
+      gameZ: z.number().nullable(),
+      label: z.string(),
+    })
+    .nullable(),
+  distanceMeters: z.number().nullable(),
+  message: z.string(),
+  error: z.string(),
+})
+
 export type HealthState = z.infer<typeof healthSchema>
 export type OcrState = z.infer<typeof ocrStateSchema>
 export type GameMarkerState = z.infer<typeof gameMarkerStateSchema>
@@ -109,3 +126,5 @@ export type ArenaLoopState = z.infer<typeof arenaLoopStateSchema>
 export type AutoLoopState = z.infer<typeof autoLoopStateSchema>
 export type PlayerPosition = z.infer<typeof playerPositionSchema>
 export type PlayerPositionState = z.infer<typeof playerPositionStateSchema>
+export type DirectionArrowState = z.infer<typeof directionArrowStateSchema>
+export type DirectionTarget = NonNullable<DirectionArrowState['target']>

@@ -114,8 +114,8 @@ export function markerTypeLabel(type: string, subtype?: string | null): string {
     LootTower:        'Ancient Ruin',
     Note:             'Journal',
     Eggs:             subtype ? (eggLabels[subtype] ?? subtype) : 'Egg',
-    BossTower:        subtype ? `${subtype.replace('Boss', '')} Boss Tower`.trim() : 'Boss Tower',
-    FieldBoss:        subtype ? (subtype.replace(/^BOSS_/, '')) : 'Field Boss',
+    BossTower:        'Boss Tower',
+    FieldBoss:        'Field Boss',
     Bounty:           'Bounty',
     Predator:         'Predator',
     EnemyCamp:        'Enemy Camp',
@@ -192,19 +192,17 @@ export function markerFilterLabel(key: string): string {
   return type ? markerTypeLabel(type, resolvedSubtype) : key
 }
 
-/** Returns a display name for a marker, using name/level from extra when available. */
+/** Official in-game name (`extra.displayName`) when known; only quests fall back to the internal id. */
 export function markerDisplayName(marker: Marker): string {
   const extra = marker.extra ?? {}
-  const name = typeof extra.name === 'string' ? extra.name : null
+  const internalName = marker.type === 'Quest' ? extra.name : null
+  const displayName = extra.displayName ?? internalName
+  const name = typeof displayName === 'string' ? displayName : null
   const level = typeof extra.level === 'number' ? extra.level : null
   const base = markerTypeLabel(marker.type, marker.subtype ?? null)
 
-  if (marker.type === 'FieldBoss' && name && level != null) {
-    return `Lv.${level} ${name.replace(/^BOSS_/, '')}`
+  if ((marker.type === 'FieldBoss' || marker.type === 'Bounty') && name && level != null) {
+    return `Lv.${level} ${name}`
   }
-  if (marker.type === 'Bounty' && name && level != null) {
-    return `Lv.${level} ${name.replace(/^BOSS_/, '')}`
-  }
-  if (name) return name
-  return base
+  return name ?? base
 }

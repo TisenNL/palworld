@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from PIL import Image, ImageFilter, ImageGrab, ImageOps
 from .arena_loop import ArenaLoop, validate_config as validate_arena_config
 from .autoloop import DEFAULT_INPUT_DELAY, DEFAULT_WAITS, WAIT_KEYS, AutoLoop, AutoLoopError
+from .direction_arrow import DirectionArrow, parse_stop_on_arrival, parse_target
 from .game_marker_automation import GameMarkerController, MouseComboLoop, WindowsGameInput
 from .marker_timing import (
     MARKER_TIMING,
@@ -144,6 +145,7 @@ game_marker_state = {
     "error": "",
 }
 overlay: Optional["HudTooltip"] = None
+direction_arrow = DirectionArrow()
 ocr_selector: Optional["OcrSelector"] = None
 game_marker_controller: Optional[GameMarkerController] = None
 mouse_loop_lock = threading.Lock()
@@ -1130,6 +1132,7 @@ HTTP_LOG_ALL = _env_flag("PALWORLD_HTTP_LOG_ALL", "0")
 _QUIET_EXACT_PATHS = frozenset(
     {
         "/player-position/state",
+        "/direction-arrow/state",
         "/game-marker/state",
         "/mouse-loop/state",
         "/arena/status",
@@ -1280,6 +1283,10 @@ class Handler(BaseHTTPRequestHandler):
                 )
             return
 
+        if parsed.path == "/direction-arrow/state":
+            self._json(200, {"ok": True, **direction_arrow.snapshot()})
+            return
+
         if parsed.path == "/game-marker/state":
             t0 = time.perf_counter()
             with game_marker_lock:
@@ -1418,6 +1425,34 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw) if raw else {}
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._json(400, {"ok": False})
+            return
+
+        if self.path.startswith("/direction-arrow/start"):
+            if os.name != "nt":
+                self._json(503, {"ok": False, "error": "The direction arrow requires Windows"})
+                return
+            try:
+                target = parse_target(body)
+                stop_on_arrival = parse_stop_on_arrival(body)
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            direction_arrow.start(target, stop_on_arrival)
+            self._json(200, {"ok": True, **direction_arrow.snapshot()})
+            return
+
+        if self.path.startswith("/direction-arrow/options"):
+            try:
+                direction_arrow.set_stop_on_arrival(parse_stop_on_arrival(body))
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, **direction_arrow.snapshot()})
+            return
+
+        if self.path.startswith("/direction-arrow/stop"):
+            direction_arrow.stop()
+            self._json(200, {"ok": True, **direction_arrow.snapshot()})
             return
 
         if self.path.startswith("/game-marker/start"):

@@ -37,8 +37,8 @@ so it sees no files and always exits 0. The `typecheck` script passes `-p tsconf
 ## Architecture notes
 
 - Two processes, one origin in prod: the Python helper serves `dist/` on **:8765**, so the frontend
-  uses same-origin relative paths (`apiBase` is `''`). In dev, Vite proxies only the 11 helper routes
-  listed in `vite.config.ts:6-19` to 8765, with `proxy.on('error')` swallowing failures so the map
+  uses same-origin relative paths (`apiBase` is `''`). In dev, Vite proxies only the helper routes
+  listed in `helperRoutes` (`vite.config.ts`) to 8765, with `proxy.on('error')` swallowing failures so the map
   works with the helper offline. **Adding a helper route means adding it to that list.**
 - Only env var: `VITE_HELPER_URL`. No `.env*` file exists; don't assume one.
 - The Python helper **validates `Host` and `Origin`** against `ALLOWED_LOCAL_HOSTS`
@@ -51,6 +51,9 @@ so it sees no files and always exits 0. The `typecheck` script passes `-p tsconf
   require Overwolf and must not be replaced with an unrestricted process-memory scan. A game update
   must be revalidated before changing the build fingerprint, signature, or offsets. Full
   procedure, offsets and past bugs: `docs/live-player-position.md`.
+- The in-game 3D arrow (`server/direction_arrow.py`) is a separate click-through layered window fed
+  by `PlayerViewReader` (position + camera). It never injects into or writes to the game. It draws on
+  its own thread with raw Win32, not Tk. Tests: `py -3 -m unittest tests.test_direction_arrow`.
 - `src/domain/` is pure logic (no Vue/Pinia imports) — keep it that way; it's the only thing
   coverage measures (`src/domain/**` + `src/stores/**`).
 - Zod schemas live beside their types in `src/types/*.ts` and are the validation layer for all
@@ -82,7 +85,9 @@ so it sees no files and always exits 0. The `typecheck` script passes `-p tsconf
 collision). The renderer dedupes by `id`, so a collision silently drops markers (sidebar counts stop
 matching the map) and makes the "checked" state shared between unrelated things — that was the case
 for 84 coal nodes and two World Tree quests. `id` is only parsed via `id.split(':')[0]` (the type),
-so the suffix is safe. Rebuild `data.json`/`wt-data.json` from
+so the suffix is safe. The same script adds the official in-game name as `extra.displayName`, matched by
+UE5 position against the paldb dumps in `tools/data/`; `extra.name` stays the internal op.gg id. Quests
+have no official-name source. Rebuild `data.json`/`wt-data.json` from
 `tools/build_data_from_map.py`, `breed.json` from `tools/build_breed_data.py`.
 
 Root-level `index.json`, `points.json`, `resources.json`, `map_data_en_full.js`,

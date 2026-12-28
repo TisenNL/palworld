@@ -366,6 +366,13 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     return [...points.values()]
   })
 
+  const selectedSpawnName = computed(() => {
+    const selection = selectedSpawnLocation.value
+    if (!selection) return ''
+    const option = spawnCatalog.value?.[selection.kind].find((entry) => entry.id === selection.id)
+    return option?.name ?? selection.id
+  })
+
   /** Initialize both zones so All/Hide and group actions stay synchronized. */
   async function initialize(): Promise<void> {
     loading.value = true
@@ -674,6 +681,7 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     groupProgress,
     totalChecked,
     spawnPoints,
+    selectedSpawnName,
 
     // Helpers
     markerDisplayName,
