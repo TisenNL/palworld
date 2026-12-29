@@ -12,6 +12,9 @@ import {
 } from '@/types/batch'
 import type { CoordinateItem } from '@/types/data'
 import type {
+  CollectedEffigiesState,
+  CollectedListsState,
+  DungeonPortalsState,
   DirectionArrowState,
   DirectionTarget,
   GameMarkerState,
@@ -76,6 +79,9 @@ export const useServerHudStore = defineStore('serverHud', () => {
   const playerPosition = ref<PlayerPositionState | null>(null)
   const playerPositionTracking = ref(loadPlayerPositionTracking())
   const directionArrow = ref<DirectionArrowState | null>(null)
+  const collectedEffigies = ref<CollectedEffigiesState | null>(null)
+  const collectedLists = ref<CollectedListsState | null>(null)
+  const dungeonPortals = ref<DungeonPortalsState | null>(null)
   const arrowStopOnArrival = ref(loadArrowStopOnArrival())
   const error = ref('')
   let timer: number | undefined
@@ -84,10 +90,17 @@ export const useServerHudStore = defineStore('serverHud', () => {
   let playerPositionTimer: number | undefined
   let directionArrowTimer: number | undefined
   let directionArrowRequest = 0
+  let effigyTimer: number | undefined
+  let effigyPolling = false
+  let listTimer: number | undefined
+  let listPolling = false
+  let dungeonTimer: number | undefined
+  let dungeonPolling = false
   let pollingGameMarker = false
   let pollingMouseLoop = false
   let pollingPlayerPosition = false
   let playerPositionPollingActive = false
+  let mapHoldsPlayerPosition = false
 
   const online = computed(() => health.value?.ok === true)
   const gameMarkerBusy = computed(() => gameMarker.value?.active === true)
@@ -140,7 +153,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
   }
 
   async function pollPlayerPosition(): Promise<void> {
-    if (!playerPositionTracking.value || !playerPositionPollingActive || pollingPlayerPosition) return
+    if (!playerPositionTracking.value || !playerPositionPollingActive || pollingPlayerPosition)
+      return
     pollingPlayerPosition = true
     try {
       const state = await api.getPlayerPositionState()
@@ -153,8 +167,7 @@ export const useServerHudStore = defineStore('serverHud', () => {
     } finally {
       pollingPlayerPosition = false
       if (playerPositionTracking.value && playerPositionPollingActive) {
-        const delayMs =
-          playerPosition.value?.status === 'ready' ? 250 : 1_500
+        const delayMs = playerPosition.value?.status === 'ready' ? 250 : 1_500
         playerPositionTimer = window.setTimeout(() => void pollPlayerPosition(), delayMs)
       }
     }
@@ -169,6 +182,15 @@ export const useServerHudStore = defineStore('serverHud', () => {
     playerPositionPollingActive = false
     window.clearTimeout(playerPositionTimer)
     playerPositionTimer = undefined
+  }
+
+  function setMapHoldsPlayerPosition(holds: boolean): void {
+    mapHoldsPlayerPosition = holds
+  }
+
+  function releasePlayerPositionPollingIfIdle(guideActive: boolean): void {
+    if (mapHoldsPlayerPosition || guideActive) return
+    stopPlayerPositionPolling()
   }
 
   function setPlayerPositionTracking(enabled: boolean): void {
@@ -193,9 +215,7 @@ export const useServerHudStore = defineStore('serverHud', () => {
   }
 
   /** Só a requisição mais recente aplica estado: start/stop invalidam polls em voo. */
-  async function syncDirectionArrow(
-    load: () => Promise<DirectionArrowState>,
-  ): Promise<void> {
+  async function syncDirectionArrow(load: () => Promise<DirectionArrowState>): Promise<void> {
     stopDirectionArrowPolling()
     const requestId = directionArrowRequest
     try {
@@ -216,10 +236,13 @@ export const useServerHudStore = defineStore('serverHud', () => {
     }
   }
 
-  async function startDirectionArrow(target: DirectionTarget): Promise<void> {
+  async function startDirectionArrow(
+    target: DirectionTarget,
+    stopOnArrival = arrowStopOnArrival.value,
+  ): Promise<void> {
     error.value = ''
     try {
-      await syncDirectionArrow(() => api.startDirectionArrow(target, arrowStopOnArrival.value))
+      await syncDirectionArrow(() => api.startDirectionArrow(target, stopOnArrival))
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : 'Direction arrow failed'
       throw cause
@@ -252,6 +275,81 @@ export const useServerHudStore = defineStore('serverHud', () => {
       error.value = cause instanceof Error ? cause.message : 'Direction arrow failed'
       throw cause
     }
+  }
+
+  async function pollCollectedEffigies(): Promise<void> {
+    if (!effigyPolling) return
+    try {
+      collectedEffigies.value = await api.getCollectedEffigies()
+    } catch {
+      // Helper offline: o mapa continua com o que já estava marcado
+    } finally {
+      if (effigyPolling) {
+        effigyTimer = window.setTimeout(() => void pollCollectedEffigies(), 15_000)
+      }
+    }
+  }
+
+  function startCollectedEffigyPolling(): void {
+    if (effigyPolling) return
+    effigyPolling = true
+    void pollCollectedEffigies()
+  }
+
+  function stopCollectedEffigyPolling(): void {
+    effigyPolling = false
+    window.clearTimeout(effigyTimer)
+    effigyTimer = undefined
+  }
+
+  async function pollCollectedLists(): Promise<void> {
+    if (!listPolling) return
+    try {
+      collectedLists.value = await api.getCollectedLists()
+    } catch {
+      // Helper offline: o mapa mantém o último estado de fast travel
+    } finally {
+      if (listPolling) {
+        listTimer = window.setTimeout(() => void pollCollectedLists(), 15_000)
+      }
+    }
+  }
+
+  function startCollectedListPolling(): void {
+    if (listPolling) return
+    listPolling = true
+    void pollCollectedLists()
+  }
+
+  function stopCollectedListPolling(): void {
+    listPolling = false
+    window.clearTimeout(listTimer)
+    listTimer = undefined
+  }
+
+  async function pollDungeonPortals(): Promise<void> {
+    if (!dungeonPolling) return
+    try {
+      dungeonPortals.value = await api.getDungeonPortals()
+    } catch {
+      // Helper offline: o mapa mantém o último estado das dungeons
+    } finally {
+      if (dungeonPolling) {
+        dungeonTimer = window.setTimeout(() => void pollDungeonPortals(), 15_000)
+      }
+    }
+  }
+
+  function startDungeonPortalPolling(): void {
+    if (dungeonPolling) return
+    dungeonPolling = true
+    void pollDungeonPortals()
+  }
+
+  function stopDungeonPortalPolling(): void {
+    dungeonPolling = false
+    window.clearTimeout(dungeonTimer)
+    dungeonTimer = undefined
   }
 
   async function pollGameMarker(): Promise<void> {
@@ -520,6 +618,9 @@ export const useServerHudStore = defineStore('serverHud', () => {
     stopMouseLoopPolling()
     stopPlayerPositionPolling()
     stopDirectionArrowPolling()
+    stopCollectedEffigyPolling()
+    stopCollectedListPolling()
+    stopDungeonPortalPolling()
   })
 
   return {
@@ -535,6 +636,9 @@ export const useServerHudStore = defineStore('serverHud', () => {
     playerPositionTracking,
     directionArrow,
     arrowStopOnArrival,
+    collectedEffigies,
+    collectedLists,
+    dungeonPortals,
     error,
     batchQueue,
     batchRunning,
@@ -555,12 +659,20 @@ export const useServerHudStore = defineStore('serverHud', () => {
     pollMouseLoop,
     startPlayerPositionPolling,
     stopPlayerPositionPolling,
+    setMapHoldsPlayerPosition,
+    releasePlayerPositionPollingIfIdle,
     setPlayerPositionTracking,
     pollDirectionArrow,
     stopDirectionArrowPolling,
     startDirectionArrow,
     stopDirectionArrow,
     setArrowStopOnArrival,
+    startCollectedEffigyPolling,
+    stopCollectedEffigyPolling,
+    startCollectedListPolling,
+    stopCollectedListPolling,
+    startDungeonPortalPolling,
+    stopDungeonPortalPolling,
     waitForGameMarkerDone,
     runSingleMark,
     enqueueBatch,

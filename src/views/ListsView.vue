@@ -6,20 +6,31 @@ import ProgressBar from 'primevue/progressbar'
 import Select from 'primevue/select'
 import VirtualScroller from 'primevue/virtualscroller'
 import { useToast } from 'primevue/usetoast'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import CompactPanel from '@/components/layout/CompactPanel.vue'
 import { layerGroups } from '@/domain/layers'
+import { api } from '@/services/api'
 import { useChecklistStore } from '@/stores/checklist'
+import { useListGuideStore } from '@/stores/listGuide'
 import { usePreferencesStore } from '@/stores/preferences'
-import { progressSchema } from '@/types/progress'
+import { useServerHudStore } from '@/stores/serverHud'
+import {
+  checkCategories,
+  isSaveSyncCategory,
+  progressSchema,
+  type CheckCategory,
+} from '@/types/progress'
+import type { CollectedListsState } from '@/types/server'
 
 // Set the desired number of columns
-const COLS_PER_ROW = 5 
+const COLS_PER_ROW = 5
 
 const checklist = useChecklistStore()
 const preferences = usePreferencesStore()
+const guide = useListGuideStore()
+const server = useServerHudStore()
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
@@ -27,6 +38,23 @@ const query = ref('')
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const scroller = ref<InstanceType<typeof VirtualScroller> | null>(null)
+const saveProgress = ref<CollectedListsState | null>(null)
+const saveProgressError = ref('')
+let saveSyncing = false
+let saveSyncTimer: number | undefined
+
+const SAVE_CATEGORY_LABELS: Record<CheckCategory, [string, string]> = {
+  alphas: ['alpha', 'alphas'],
+  bounties: ['bounty', 'bounties'],
+  effigies: ['effigy', 'effigies'],
+  dungeons: ['dungeon', 'dungeons'],
+  towers: ['tower', 'towers'],
+  journals: ['journal', 'journals'],
+  oilrigs: ['oil rig', 'oil rigs'],
+  camps: ['camp', 'camps'],
+  collectibles: ['collectible', 'collectibles'],
+  travel: ['fast travel', 'fast travel'],
+}
 
 const layerId = computed({
   get: () => preferences.values.listBrowseLayer ?? '',
@@ -103,8 +131,69 @@ const progress = computed(() =>
   checklist.entries.length ? (doneCount.value / checklist.entries.length) * 100 : 0,
 )
 
+const readSave = computed({
+  get: () => preferences.values.listReadSave,
+  set: (value: boolean) => {
+    preferences.values.listReadSave = value
+  },
+})
+
+function saveLocked(storage: CheckCategory): boolean {
+  return readSave.value && isSaveSyncCategory(storage)
+}
+
+function toggleItem(
+  storage: CheckCategory,
+  id: string,
+  done = !checklist.isDone(storage, id),
+): void {
+  if (saveLocked(storage)) return
+  checklist.setDone(storage, id, done)
+}
+
+const saveProgressText = computed(() => {
+  if (!readSave.value) return 'Save reading off. Mark lists manually.'
+  if (saveProgressError.value) return saveProgressError.value
+  const state = saveProgress.value
+  if (!state) return 'Reading save progress…'
+  if (state.status === 'no_save') return 'No Palworld save found'
+  if (state.status === 'error') return state.error || 'Could not read the Palworld save'
+  const parts = checkCategories
+    .map((category) => {
+      const count = state.checks[category].length
+      const labels = SAVE_CATEGORY_LABELS[category]
+      return count ? `${count} ${count === 1 ? labels[0] : labels[1]}` : ''
+    })
+    .filter(Boolean)
+  if (!parts.length) return 'Save read: no collected items in these lists'
+  return `Marked from the save: ${parts.join(', ')}`
+})
+
 const itemLabel = (item: (typeof filtered.value)[number]): string => {
   return item.name ?? `${item.type ?? item.layerLabel}${item.n ? ` #${item.n}` : ''}`
+}
+
+function syncGuideScope(): void {
+  guide.setScope({ group: group.value, layerId: layerId.value, query: query.value })
+}
+
+async function setGuideEnabled(enabled: boolean): Promise<void> {
+  syncGuideScope()
+  if (!enabled) {
+    await guide.stop()
+    return
+  }
+  if (!server.online) {
+    window.location.href = 'palchecklist://start'
+    toast.add({
+      severity: 'info',
+      summary: 'Starting local helper',
+      detail: 'Wait a few seconds and turn Guide to nearest on again.',
+      life: 4000,
+    })
+    return
+  }
+  await guide.start()
 }
 
 function panelOpen(key: string, fallback = true): boolean {
@@ -120,7 +209,8 @@ function toggleSidebar(): void {
 }
 
 function setFiltered(done: boolean): void {
-  for (const item of filtered.value) checklist.setDone(item.storage, item.id, done)
+  if (readSave.value) return
+  for (const item of filtered.value) toggleItem(item.storage, item.id, done)
 }
 
 function goToMap(item: { x: number; y: number }): void {
@@ -179,11 +269,76 @@ async function focusRouteItem(): Promise<void> {
   }
 }
 
-onMounted(() => void focusRouteItem())
+async function pollSaveProgress(): Promise<void> {
+  if (!saveSyncing) return
+  let delay = 15_000
+  try {
+    if (!checklist.initialized) {
+      delay = 400
+      return
+    }
+    if (!readSave.value) return
+    const state = await api.getCollectedLists()
+    if (!readSave.value) return
+    saveProgress.value = state
+    saveProgressError.value = ''
+    if (state.status === 'ready') checklist.applySaveChecks(state.checks)
+  } catch {
+    saveProgressError.value = 'Save progress unavailable'
+  } finally {
+    if (saveSyncing) {
+      saveSyncTimer = window.setTimeout(() => void pollSaveProgress(), delay)
+    }
+  }
+}
+
+function startSaveSync(): void {
+  if (saveSyncing) return
+  saveSyncing = true
+  void pollSaveProgress()
+}
+
+function stopSaveSync(): void {
+  saveSyncing = false
+  window.clearTimeout(saveSyncTimer)
+}
+
+onMounted(() => {
+  void focusRouteItem()
+  startSaveSync()
+  syncGuideScope()
+  if (guide.active) server.startPlayerPositionPolling()
+})
+onBeforeUnmount(() => {
+  stopSaveSync()
+  server.releasePlayerPositionPollingIfIdle(guide.active)
+})
 watch(
   () => route.query.item,
   () => void focusRouteItem(),
 )
+watch([group, layerId, query], () => {
+  syncGuideScope()
+})
+watch(
+  () => guide.targetUid,
+  (uid) => {
+    if (!uid) return
+    const index = filtered.value.findIndex((item) => item.uid === uid)
+    if (index < 0) return
+    void nextTick().then(() => {
+      scroller.value?.scrollToIndex(Math.floor(index / COLS_PER_ROW), 'smooth')
+    })
+  },
+)
+watch(readSave, (enabled) => {
+  if (!enabled) {
+    saveProgressError.value = ''
+    return
+  }
+  window.clearTimeout(saveSyncTimer)
+  void pollSaveProgress()
+})
 </script>
 
 <template>
@@ -246,12 +401,14 @@ watch(
         >
           <div class="action-grid">
             <Button
+              v-if="!readSave"
               label="Mark visible"
               icon="pi pi-check"
               size="small"
               @click="setFiltered(true)"
             />
             <Button
+              v-if="!readSave"
               label="Clear visible"
               icon="pi pi-times"
               size="small"
@@ -310,6 +467,20 @@ watch(
         <div class="header-main">
           <h1 class="view-title">Progress Lists</h1>
           <p class="view-subtitle">Manage your achievements and sync coordinates with the map.</p>
+          <label class="save-read-option">
+            <input v-model="readSave" type="checkbox" />
+            Read progress from save
+          </label>
+          <label class="save-read-option">
+            <input
+              :checked="guide.active"
+              type="checkbox"
+              @change="setGuideEnabled(($event.target as HTMLInputElement).checked)"
+            />
+            Guide to nearest
+          </label>
+          <p v-if="saveProgressText" class="save-progress-status">{{ saveProgressText }}</p>
+          <p v-if="guide.message" class="save-progress-status">{{ guide.message }}</p>
         </div>
 
         <div class="stats-row">
@@ -345,15 +516,20 @@ watch(
                 v-for="item in row"
                 :key="item.uid"
                 class="checklist-card"
-                :class="{ done: checklist.isDone(item.storage, item.id) }"
-                @click="checklist.setDone(item.storage, item.id, !checklist.isDone(item.storage, item.id))"
+                :class="{
+                  done: checklist.isDone(item.storage, item.id),
+                  locked: saveLocked(item.storage),
+                  guiding: guide.targetUid === item.uid,
+                }"
+                @click="toggleItem(item.storage, item.id)"
               >
                 <div class="card-left">
                   <Checkbox
                     :model-value="checklist.isDone(item.storage, item.id)"
+                    :disabled="saveLocked(item.storage)"
                     binary
                     @click.stop
-                    @update:model-value="checklist.setDone(item.storage, item.id, Boolean($event))"
+                    @update:model-value="toggleItem(item.storage, item.id, Boolean($event))"
                   />
                   <span class="row-color" :style="{ background: item.color }" />
                 </div>
@@ -388,7 +564,7 @@ watch(
 
               <!-- Invisible spacers to maintain grid alignment on the last row -->
               <div
-                v-for="i in (COLS_PER_ROW - row.length)"
+                v-for="i in COLS_PER_ROW - row.length"
                 :key="'empty-' + i"
                 class="checklist-card empty-spacer"
               />
@@ -418,7 +594,7 @@ watch(
   overflow: hidden;
 }
 
-.sidebar[aria-hidden="true"] {
+.sidebar[aria-hidden='true'] {
   display: none !important;
   width: 0 !important;
   margin: 0 !important;
@@ -459,6 +635,28 @@ watch(
   margin: 4px 0 0 0;
   color: var(--muted, #8888aa);
   font-size: 0.85rem;
+}
+
+.save-read-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 0 0;
+  color: #c8c8dd;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.save-read-option input {
+  margin: 0;
+  accent-color: #3ecf8e;
+  cursor: pointer;
+}
+
+.save-progress-status {
+  margin: 6px 0 0;
+  color: #7777aa;
+  font-size: 0.78rem;
 }
 
 .stats-row {
@@ -560,6 +758,10 @@ watch(
   box-sizing: border-box;
 }
 
+.checklist-card.locked {
+  cursor: default;
+}
+
 .checklist-card.empty-spacer {
   visibility: hidden;
   border: none;
@@ -578,6 +780,11 @@ watch(
   opacity: 0.5;
   background: color-mix(in srgb, var(--surface-card, #12121a) 60%, transparent);
   border-color: transparent;
+}
+
+.checklist-card.guiding {
+  border-color: #3ecf8e;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #3ecf8e 55%, transparent);
 }
 
 .card-left {

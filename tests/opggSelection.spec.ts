@@ -147,12 +147,20 @@ describe('opggMap multi-select (batch mark queue)', () => {
     const store = useOpggMapStore()
 
     await store.initialize()
-    store.setAllVisible(false)
+    expect(store.visibleTypes.size).toBe(0)
+    expect(store.isTypeVisible('FieldBoss')).toBe(false)
+    expect(store.filteredMarkers).toEqual([])
+
+    store.setAllVisible(true)
     expect(store.visibleTypes).toEqual(new Set(['FieldBoss', 'BossTower']))
+    expect(store.filteredMarkers.map((marker) => marker.id)).toEqual([palMarker.id])
 
     store.resetFilters()
+    expect(store.visibleTypes.size).toBe(0)
+    store.setGroupVisible('enemies', true)
     store.setGroupVisible('enemies', false)
-    expect(store.visibleTypes).toEqual(new Set(['FieldBoss', 'BossTower']))
+    expect(store.isTypeVisible('FieldBoss')).toBe(false)
+    expect(store.isTypeVisible('BossTower')).toBe(false)
 
     await store.setZone('world-tree')
     expect(store.isTypeVisible('FieldBoss')).toBe(false)

@@ -95,6 +95,19 @@ def _ensure_ocr() -> None:
             cwd=ROOT,
             check=False,
         )
+    save_probe = subprocess.run(
+        [sys.executable, "-c", "import ooz"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+    )
+    if save_probe.returncode != 0:
+        print("Installing the Palworld save reader...", flush=True)
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "pyooz"],
+            cwd=ROOT,
+            check=False,
+        )
 
 
 def _open_browser_when_ready() -> None:

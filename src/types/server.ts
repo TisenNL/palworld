@@ -101,6 +101,78 @@ export const playerPositionStateSchema = z.object({
   error: z.string(),
 })
 
+export const collectedEffigiesSchema = z.object({
+  ok: z.boolean(),
+  status: z.enum(['ready', 'no_save', 'error']),
+  collected: z.number(),
+  matched: z.number(),
+  markerIds: z.array(z.string()),
+  error: z.string(),
+})
+
+const listChecksSchema = z.object({
+  alphas: z.array(z.string()).default([]),
+  bounties: z.array(z.string()).default([]),
+  effigies: z.array(z.string()).default([]),
+  dungeons: z.array(z.string()).default([]),
+  towers: z.array(z.string()).default([]),
+  journals: z.array(z.string()).default([]),
+  oilrigs: z.array(z.string()).default([]),
+  camps: z.array(z.string()).default([]),
+  collectibles: z.array(z.string()).default([]),
+  travel: z.array(z.string()).default([]),
+})
+
+export const collectedListsSchema = z.object({
+  ok: z.boolean(),
+  status: z.enum(['ready', 'no_save', 'error']),
+  matched: z.number(),
+  checks: listChecksSchema,
+  error: z.string(),
+})
+
+export const dungeonPortalsSchema = z.object({
+  ok: z.boolean(),
+  status: z.enum(['ready', 'no_save', 'error']),
+  matched: z.number(),
+  active: z.number(),
+  cooldown: z.number(),
+  activeMarkerIds: z.array(z.string()),
+  cooldownMarkerIds: z.array(z.string()),
+  error: z.string(),
+})
+
+export const liveEggSchema = z.object({
+  id: z.string(),
+  eggId: z.string(),
+  eggName: z.string(),
+  palId: z.string(),
+  palName: z.string(),
+  alpha: z.boolean(),
+  distanceMeters: z.number().finite(),
+  gameX: z.number().finite(),
+  gameY: z.number().finite(),
+  gameZ: z.number().finite(),
+  mapZone: z.enum(['palpagos', 'world-tree']).nullable(),
+})
+
+export const liveEggsStateSchema = z.object({
+  ok: z.boolean(),
+  status: z.enum([
+    'ready',
+    'not_running',
+    'access_denied',
+    'unsupported',
+    'unsupported_build',
+    'waiting_for_player',
+    'invalid_position',
+    'probe_error',
+  ]),
+  eggs: z.array(liveEggSchema),
+  updatedAt: z.string(),
+  error: z.string(),
+})
+
 export const directionArrowStateSchema = z.object({
   ok: z.boolean(),
   active: z.boolean(),
@@ -128,3 +200,8 @@ export type PlayerPosition = z.infer<typeof playerPositionSchema>
 export type PlayerPositionState = z.infer<typeof playerPositionStateSchema>
 export type DirectionArrowState = z.infer<typeof directionArrowStateSchema>
 export type DirectionTarget = NonNullable<DirectionArrowState['target']>
+export type LiveEgg = z.infer<typeof liveEggSchema>
+export type LiveEggsState = z.infer<typeof liveEggsStateSchema>
+export type CollectedEffigiesState = z.infer<typeof collectedEffigiesSchema>
+export type CollectedListsState = z.infer<typeof collectedListsSchema>
+export type DungeonPortalsState = z.infer<typeof dungeonPortalsSchema>

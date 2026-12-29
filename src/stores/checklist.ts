@@ -16,6 +16,7 @@ import {
   checkCategories,
   emptyChecks,
   progressSchema,
+  saveSyncCategories,
   type CheckedItems,
   type Checks,
   type ProgressPayload,
@@ -124,6 +125,39 @@ export const useChecklistStore = defineStore('checklist', () => {
     const next = !isDone(storage, id)
     setDone(storage, id, next)
     return next
+  }
+
+  function applySaveChecks(checks: Partial<Record<StorageKey, string[]>>): number {
+    if (!initialized.value) return 0
+    const known = new Map<StorageKey, Set<string>>()
+    for (const item of entries.value) {
+      const bucket = known.get(item.storage) ?? new Set<string>()
+      bucket.add(item.id)
+      known.set(item.storage, bucket)
+    }
+    let changed = 0
+    for (const key of saveSyncCategories) {
+      const allowed = known.get(key) ?? new Set<string>()
+      const next: CheckedItems = {}
+      for (const id of checks[key] ?? []) {
+        if (allowed.has(id)) next[id] = true
+      }
+      const previous = Object.keys(checked[key])
+      const upcoming = Object.keys(next)
+      if (
+        previous.length === upcoming.length &&
+        upcoming.every((id) => checked[key][id] === true)
+      ) {
+        continue
+      }
+      changed += previous.filter((id) => next[id] !== true).length
+      changed += upcoming.filter((id) => checked[key][id] !== true).length
+      for (const id of previous) delete checked[key][id]
+      Object.assign(checked[key], next)
+      localStorage.setItem(storageKeys[key], JSON.stringify(checked[key]))
+    }
+    if (changed) scheduleSave()
+    return changed
   }
 
   function setBreedOwned(code: string, owned: boolean): void {
@@ -329,6 +363,7 @@ export const useChecklistStore = defineStore('checklist', () => {
     isDone,
     setDone,
     toggleDone,
+    applySaveChecks,
     setBreedOwned,
     scheduleSave,
     exportProgress,

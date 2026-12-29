@@ -205,7 +205,7 @@ function pixelSize(type: string): number {
 function makeIcon(marker: Marker, checked: boolean, selected = false): L.DivIcon {
   const size = pixelSize(marker.type)
   return L.divIcon({
-    html:       getMarkerHtml(marker, size, checked, selected),
+    html:       getMarkerHtml(marker, size, checked, selected, mapStore.isSaveMarkerLocked(marker)),
     className:  'palworld-map-marker',
     iconSize:   [size, size],
     iconAnchor: [size / 2, size / 2],
@@ -213,7 +213,7 @@ function makeIcon(marker: Marker, checked: boolean, selected = false): L.DivIcon
 }
 
 function buildLeafletMarker(marker: Marker): L.Marker {
-  const checked   = mapStore.isChecked(marker)
+  const checked   = mapStore.isSaveDrivenMarker(marker) ? false : mapStore.isChecked(marker)
   const selected  = mapStore.selectedMarkerIds.has(marker.id)
   const lMarker   = L.marker([marker.lat, marker.lng], { icon: makeIcon(marker, checked, selected) })
   const size      = pixelSize(marker.type)
@@ -487,13 +487,14 @@ watch(() => mapStore.markerSize, () => {
   }, 80)
 })
 
-watch(() => mapStore.totalChecked, () => {
+watch(() => [mapStore.totalChecked, mapStore.travelUnlockVersion, mapStore.dungeonStateVersion], () => {
   for (const [id, lm] of leafletMarkers) {
     const marker = filteredMarkersById.get(id)
     if (!marker) continue
 
-    const isNowChecked = mapStore.isChecked(marker)
+    const isNowChecked = mapStore.isSaveDrivenMarker(marker) ? false : mapStore.isChecked(marker)
     const isNowSelected = mapStore.selectedMarkerIds.has(id)
+    const isNowLocked = mapStore.isSaveMarkerLocked(marker)
     const el = lm.getElement()
     const wasChecked = el
       ? el.querySelector('.palworld-map-marker-checked') !== null
@@ -501,7 +502,10 @@ watch(() => mapStore.totalChecked, () => {
     const wasSelected = el
       ? el.querySelector('.palworld-map-marker-selected') !== null
       : false
-    if (isNowChecked === wasChecked && isNowSelected === wasSelected) continue
+    const wasLocked = el
+      ? el.querySelector('.palworld-map-marker-locked') !== null
+      : false
+    if (isNowChecked === wasChecked && isNowSelected === wasSelected && isNowLocked === wasLocked) continue
 
     lm.setIcon(makeIcon(marker, isNowChecked, isNowSelected))
   }
@@ -517,7 +521,13 @@ function refreshSelectionIcons() {
     if (isSelected === wasSelected) continue
     const marker = filteredMarkersById.get(id)
     if (!marker) continue
-    lm.setIcon(makeIcon(marker, mapStore.isChecked(marker), isSelected))
+    lm.setIcon(
+      makeIcon(
+        marker,
+        mapStore.isSaveDrivenMarker(marker) ? false : mapStore.isChecked(marker),
+        isSelected,
+      ),
+    )
   }
 }
 
@@ -566,9 +576,8 @@ function handleClosePopup() {
 }
 
 function handleToggleChecked() {
-  if (mapStore.selectedMarker) {
-    mapStore.toggleChecked(mapStore.selectedMarker)
-  }
+  if (!mapStore.selectedMarker || mapStore.isSaveDrivenMarker(mapStore.selectedMarker)) return
+  mapStore.toggleChecked(mapStore.selectedMarker)
 }
 
 function handleToggleBatch() {
@@ -714,7 +723,15 @@ onBeforeUnmount(() => {
       >
         <MarkerPopup
           :marker="mapStore.selectedMarker"
-          :checked="mapStore.isChecked(mapStore.selectedMarker)"
+          :checked="
+            mapStore.isSaveDrivenMarker(mapStore.selectedMarker)
+              ? mapStore.isSaveMarkerOn(mapStore.selectedMarker)
+              : mapStore.isChecked(mapStore.selectedMarker)
+          "
+          :status-on="mapStore.isDungeonSaveDriven(mapStore.selectedMarker) ? 'Active' : 'Discovered'"
+          :status-off="
+            mapStore.isDungeonSaveDriven(mapStore.selectedMarker) ? 'Cooldown' : 'Not Discovered'
+          "
           :batch-selected="mapStore.selectedMarkerIds.has(mapStore.selectedMarker.id)"
           @close="handleClosePopup"
           @toggle-checked="handleToggleChecked"

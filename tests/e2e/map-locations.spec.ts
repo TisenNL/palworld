@@ -38,7 +38,20 @@ test('shows Pal and human locations and keeps map filters synchronized across zo
     .toBeGreaterThan(0)
 
   const allMarkersButton = page.locator('.map-sidebar__actions .action-btn').first()
+  await expect(allMarkersButton).toHaveText('All')
+  await expect(page.locator('.palworld-map-marker')).toHaveCount(0)
+  await page.getByRole('button', { name: /Lifmunk Effigy/ }).click()
+  await expect
+    .poll(async () => page.locator('.palworld-map-marker').count())
+    .toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Reset' }).click()
+  await expect(page.locator('.palworld-map-marker')).toHaveCount(0)
+  await allMarkersButton.click()
   await expect(allMarkersButton).toHaveText('Hide')
+  await expect
+    .poll(async () => page.locator('.palworld-map-marker').count())
+    .toBeGreaterThan(0)
+
   await allMarkersButton.click()
   await expect(allMarkersButton).toHaveText('All')
 
@@ -100,6 +113,110 @@ test('shows the live player marker only on the matching map zone', async ({ page
 
   await page.getByRole('button', { name: 'Palpagos Islands' }).click()
   await expect(playerMarker).toHaveCount(1)
+
+  await page.getByRole('link', { name: 'Cakes' }).click()
+  await expect(page.getByRole('heading', { name: 'Cake calculator' })).toBeVisible()
+  await page.waitForTimeout(400)
+  const requestsAfterLeavingMap = positionRequests
+  await page.waitForTimeout(800)
+  expect(positionRequests).toBe(requestsAfterLeavingMap)
+})
+
+test('hides effigies that the save marks as collected', async ({ page }) => {
+  const markers = JSON.parse(
+    await (await page.request.get('/opgg-markers-palpagos.json')).text(),
+  ) as { id: string; type: string }[]
+  const effigy = markers.find((marker) => marker.type === 'LifmunkEffigy')
+  expect(effigy).toBeTruthy()
+  await page.route('**/save-progress/effigies', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        status: 'ready',
+        collected: 1,
+        matched: 1,
+        markerIds: [effigy!.id],
+        error: '',
+      },
+    }),
+  )
+  await page.goto('/map')
+  await expect(page.getByText('Collected effigies in the save: 1')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Collectibles 1/521' })).toBeVisible()
+  await expect(page.getByLabel('Hide collected effigies')).toBeChecked()
+  await page.getByLabel('Hide collected effigies').uncheck()
+  await expect(page.getByLabel('Hide collected effigies')).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Collectibles 1/521' })).toBeVisible()
+})
+
+test('keeps undiscovered fast travel visible and lights discovered ones', async ({ page }) => {
+  const data = JSON.parse(await (await page.request.get('/data.json')).text()) as {
+    travel: { id: string; type?: string }[]
+  }
+  const discovered = data.travel.find((item) => item.type === 'Fast Travel')
+  expect(discovered).toBeTruthy()
+  await page.route('**/save-progress/lists', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        status: 'ready',
+        matched: 1,
+        checks: {
+          alphas: [],
+          bounties: [],
+          effigies: [],
+          dungeons: [],
+          towers: [],
+          journals: [],
+          oilrigs: [],
+          camps: [],
+          collectibles: [],
+          travel: [discovered!.id],
+        },
+        error: '',
+      },
+    }),
+  )
+  await page.goto('/map')
+  await expect(page.getByText('Fast travel discovered in the save: 1')).toBeVisible()
+  await page.getByRole('button', { name: 'Fast Travel 137' }).click()
+  const markers = page.locator('.palworld-map-marker')
+  await expect(markers).toHaveCount(137)
+  await expect(page.locator('.palworld-map-marker-locked')).toHaveCount(136)
+  await expect(page.locator('.palworld-map-marker:not(:has(.palworld-map-marker-locked))')).toHaveCount(1)
+})
+
+test('keeps cooldown dungeon portals visible and lights active ones', async ({ page }) => {
+  const markers = JSON.parse(
+    await (await page.request.get('/opgg-markers-palpagos.json')).text(),
+  ) as { id: string; type: string; subtype?: string }[]
+  const portals = markers.filter((marker) => marker.type === 'Dungeon' && marker.subtype === 'portal')
+  const fixed = markers.filter((marker) => marker.type === 'Dungeon' && marker.subtype === 'fixed')
+  expect(portals.length).toBe(170)
+  expect(fixed.length).toBe(18)
+  const active = portals[0]!
+  await page.route('**/save-progress/dungeons', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        status: 'ready',
+        matched: portals.length,
+        active: 1,
+        cooldown: portals.length - 1,
+        activeMarkerIds: [active.id],
+        cooldownMarkerIds: portals.slice(1).map((marker) => marker.id),
+        error: '',
+      },
+    }),
+  )
+  await page.goto('/map')
+  await expect(page.getByText('Dungeon portals active in the save: 1 of 170')).toBeVisible()
+  await page.getByRole('button', { name: 'Dungeon 188' }).click()
+  await expect(page.locator('.palworld-map-marker')).toHaveCount(188)
+  await expect(page.locator('.palworld-map-marker-locked')).toHaveCount(169)
+  await expect(page.locator('.palworld-map-marker:not(:has(.palworld-map-marker-locked))')).toHaveCount(
+    19,
+  )
 })
 
 test('guides to a marker with the 3D arrow and stops it from the sidebar', async ({ page }) => {
@@ -131,6 +248,8 @@ test('guides to a marker with the 3D arrow and stops it from the sidebar', async
 
   await page.goto('/map')
   await expect(page.locator('.server-dot--online')).toBeVisible()
+  await page.locator('.map-sidebar__actions .action-btn').first().click()
+  await expect(page.locator('.palworld-map-marker').first()).toBeVisible()
   await page.locator('.palworld-map-marker').first().dispatchEvent('click')
   await page.getByRole('button', { name: 'Guide me here' }).click()
 

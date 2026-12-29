@@ -54,6 +54,10 @@ Open **http://127.0.0.1:5173** in your browser. Vite provides hot reload and pro
 | World Tree map tab | ✅ |
 | Pal and human location filters | ✅ |
 | Live player marker (validated Palworld build required) | ✅ |
+| Map opens with marker filters hidden | ✅ |
+| Collected effigies hidden from the map by default, read from the local save | ✅ |
+| Undiscovered Palpagos fast travel and watchtowers stay visible and dimmed | ✅ |
+| Nearby loaded eggs with the Pal inside, filters, and 3D arrow | ✅ |
 | OCR coordinates (requires local helper) | ✅ |
 | HUD marker in-game (requires local helper) | ✅ |
 | 3D direction arrow in-game (requires local helper and a validated Palworld build) | ✅ |
@@ -63,6 +67,9 @@ Open **http://127.0.0.1:5173** in your browser. Vite provides hot reload and pro
 | Cake planner | ✅ |
 | Base Boost calculator | ✅ |
 | Checklist (Lists view) | ✅ |
+| Lists marked from the local save (alphas, bounties, effigies, towers, journals, fast travel) | ✅ |
+| Lists GPS arrow to the nearest unmarked item, advancing after the save records it | ✅ |
+| Active dungeon portals lit and cooldown portals dimmed from the local save | ✅ |
 | Pal habitat day/night spawns | ✅ |
 | URL-share progress export | ❌ (out of scope) |
 

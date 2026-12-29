@@ -15,6 +15,11 @@ export const router = createRouter({
       component: () => import('@/views/MapView.vue'),
     },
     {
+      path: '/eggs',
+      name: 'eggs',
+      component: () => import('@/views/EggsView.vue'),
+    },
+    {
       path: '/cakes',
       name: 'cakes',
       component: () => import('@/views/CakesView.vue'),

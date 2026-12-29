@@ -75,6 +75,7 @@ function mergePreferences(base: Preferences, local: Preferences, remote: Prefere
     mapBrowseGroup: changed(base.mapBrowseGroup, local.mapBrowseGroup, remote.mapBrowseGroup),
     listBrowseGroup: changed(base.listBrowseGroup, local.listBrowseGroup, remote.listBrowseGroup),
     listBrowseLayer: changed(base.listBrowseLayer, local.listBrowseLayer, remote.listBrowseLayer),
+    listReadSave: changed(base.listReadSave, local.listReadSave, remote.listReadSave),
   }
 }
 

@@ -11,6 +11,8 @@ import { useRoute } from 'vue-router'
 import ArenaLoopPanel from '@/components/map/ArenaLoopPanel.vue'
 import AutoLoopPanel from '@/components/map/AutoLoopPanel.vue'
 import LeafletMapView from '@/components/map/LeafletMapView.vue'
+import { useChecklistStore } from '@/stores/checklist'
+import { useListGuideStore } from '@/stores/listGuide'
 import { useOpggMapStore } from '@/stores/opggMap'
 import { useServerHudStore } from '@/stores/serverHud'
 import { getFilterIconUrl } from '@/domain/opggMarkerIcons'
@@ -30,6 +32,8 @@ interface LeafletExposed {
 
 const route = useRoute()
 const mapStore = useOpggMapStore()
+const listGuide = useListGuideStore()
+const checklist = useChecklistStore()
 const server   = useServerHudStore()
 const toast    = useToast()
 
@@ -64,7 +68,11 @@ onMounted(async () => {
   await mapStore.initialize()
   void server.pollGameMarker()
   void server.pollMouseLoop()
+  server.setMapHoldsPlayerPosition(true)
   server.startPlayerPositionPolling()
+  server.startCollectedEffigyPolling()
+  server.startCollectedListPolling()
+  server.startDungeonPortalPolling()
   void server.pollDirectionArrow()
   await focusRouteCoords()
 })
@@ -83,8 +91,77 @@ watch(sidebarOpen, (isOpen) => {
 })
 
 onBeforeUnmount(() => {
-  server.stopPlayerPositionPolling()
-  server.stopDirectionArrowPolling()
+  server.setMapHoldsPlayerPosition(false)
+  if (!listGuide.active) {
+    server.stopPlayerPositionPolling()
+    server.stopDirectionArrowPolling()
+  }
+  server.stopCollectedEffigyPolling()
+  server.stopCollectedListPolling()
+  server.stopDungeonPortalPolling()
+})
+
+watch(
+  () => server.collectedEffigies?.markerIds,
+  (ids) => {
+    if (ids) mapStore.applyCollectedEffigies(ids)
+  },
+)
+
+function syncTravelUnlock(): void {
+  const state = server.collectedLists
+  if (!checklist.initialized || !state || state.status !== 'ready') {
+    mapStore.clearTravelUnlock()
+    return
+  }
+  const travel = checklist.entries.filter((item) => item.storage === 'travel')
+  const unlockedIds = new Set(state.checks.travel)
+  mapStore.applyTravelUnlock(
+    travel.map((item) => ({ x: item.x, y: item.y })),
+    travel.filter((item) => unlockedIds.has(item.id)).map((item) => ({ x: item.x, y: item.y })),
+  )
+}
+
+watch(
+  [() => server.collectedLists, () => checklist.initialized, () => checklist.entries.length],
+  () => syncTravelUnlock(),
+)
+
+function syncDungeonState(): void {
+  const state = server.dungeonPortals
+  if (!state || state.status !== 'ready') {
+    mapStore.clearDungeonState()
+    return
+  }
+  mapStore.applyDungeonState(state.activeMarkerIds, state.cooldownMarkerIds)
+}
+
+watch(() => server.dungeonPortals, () => syncDungeonState())
+
+const collectedEffigyText = computed(() => {
+  const state = server.collectedEffigies
+  if (!state) return ''
+  if (state.status === 'no_save') return 'No Palworld save found'
+  if (state.status === 'error') return state.error || 'Could not read the Palworld save'
+  if (state.matched === state.collected) {
+    return `Collected effigies in the save: ${state.matched}`
+  }
+  return `Collected effigies matched: ${state.matched} of ${state.collected}`
+})
+
+const travelUnlockText = computed(() => {
+  const state = server.collectedLists
+  if (!state) return ''
+  if (state.status === 'no_save') return 'No Palworld save found'
+  if (state.status === 'error') return state.error || 'Could not read the Palworld save'
+  return `Fast travel discovered in the save: ${state.checks.travel.length}`
+})
+
+const dungeonPortalText = computed(() => {
+  const state = server.dungeonPortals
+  if (!state || state.status === 'no_save') return ''
+  if (state.status === 'error') return state.error || 'Could not read dungeon portals from the save'
+  return `Dungeon portals active in the save: ${state.active} of ${state.matched}`
 })
 
 // ── Search debounce ───────────────────────────────────────────────────────
@@ -115,7 +192,7 @@ const playerPositionStatusText = computed(() => {
   }
 })
 
-const allMarkersVisible = computed(() => mapStore.visibleTypes.size === 0)
+const allMarkersVisible = computed(() => mapStore.allTypesVisible)
 
 function toggleAllMarkers(): void {
   mapStore.setAllVisible(!allMarkersVisible.value)
@@ -482,6 +559,17 @@ async function toggleMouseLoop() {
           />
           Turn off 3D arrow on arrival
         </label>
+        <label class="arrow-arrival-option">
+          <input
+            type="checkbox"
+            :checked="mapStore.hideCollectedEffigies"
+            @change="mapStore.setHideCollectedEffigies(($event.target as HTMLInputElement).checked)"
+          />
+          Hide collected effigies
+        </label>
+        <p v-if="collectedEffigyText" class="effigy-save-status">{{ collectedEffigyText }}</p>
+        <p v-if="travelUnlockText" class="effigy-save-status">{{ travelUnlockText }}</p>
+        <p v-if="dungeonPortalText" class="effigy-save-status">{{ dungeonPortalText }}</p>
 
         <div
           v-if="server.directionArrow?.active || server.directionArrow?.status === 'error'"
@@ -1085,6 +1173,12 @@ async function toggleMouseLoop() {
   font-size: 11px;
   cursor: pointer;
 }
+.effigy-save-status {
+  margin: -4px 10px 8px;
+  color: #7777aa;
+  font-size: 11px;
+}
+
 .arrow-arrival-option input {
   margin: 0;
   accent-color: #3ecf8e;

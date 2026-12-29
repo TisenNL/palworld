@@ -12,6 +12,8 @@ import { computed, reactive, ref, shallowRef } from 'vue'
 import { z } from 'zod'
 
 import { isTreePoint } from '@/domain/opggCoordinates'
+import { isDungeonPortalMarker } from '@/domain/dungeonPortal'
+import { isTravelMarkerType, travelCoordKey } from '@/domain/travelUnlock'
 import {
   markersSchema,
   markerCountsSchema,
@@ -38,6 +40,7 @@ import { formatIngameCoords } from '@/domain/opggCoordinates'
 const CHECKED_KEY = 'palworld:map:checked-collectibles'
 const DISTINCT_CHECKED_KEY = 'palworld:map:checked-collectibles:distinct'
 const CAMERA_KEY = 'palworld:map:camera'
+const HIDE_COLLECTED_EFFIGIES_KEY = 'palworld:map:hide-collected-effigies'
 
 // ── Checked item format (op.gg localStorage format) ──────────────────────────
 
@@ -143,6 +146,14 @@ function loadChecked(storageKey: string): Map<string, CheckedItem> {
   }
 }
 
+function readHideCollectedEffigies(): boolean {
+  try {
+    return localStorage.getItem(HIDE_COLLECTED_EFFIGIES_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
 function persistChecked(storageKey: string, checkedMap: Map<string, CheckedItem>): void {
   try {
     localStorage.setItem(storageKey, JSON.stringify([...checkedMap.values()]))
@@ -166,6 +177,7 @@ export const useOpggMapStore = defineStore('opggMap', () => {
   let markerDataZone: MapZone | null = null
   const filterKeysByZone = new Map<MapZone, Set<string>>()
   const filterKeysByGroupByZone = new Map<MapZone, Map<string, Set<string>>>()
+  const filterKeysVersion = ref(0)
   const zoneErrors = ref<Partial<Record<MapZone, string>>>({})
   const zoneLoads = new Map<MapZone, Promise<void>>()
 
@@ -176,7 +188,7 @@ export const useOpggMapStore = defineStore('opggMap', () => {
   const loading = ref(false)
   const error = ref('')
 
-  /** Set of currently visible types (key = type string, empty = all visible) */
+  /** Tipos visíveis. Vazio = nenhum ícone no mapa, o padrão ao abrir. */
   const visibleTypes = reactive(new Set<string>())
 
   /** Set of hidden groups (collapsed in sidebar but still tracked) */
@@ -204,6 +216,16 @@ export const useOpggMapStore = defineStore('opggMap', () => {
   /** Checked items map: key → CheckedItem */
   const checkedMap = reactive(loadChecked(CHECKED_KEY))
   const distinctCheckedMap = reactive(loadChecked(DISTINCT_CHECKED_KEY))
+  const hideCollectedEffigies = ref(readHideCollectedEffigies())
+  const collectedEffigyIds = ref(new Set<string>())
+  const travelUnlockReady = ref(false)
+  const knownTravelCoords = ref(new Set<string>())
+  const unlockedTravelCoords = ref(new Set<string>())
+  const travelUnlockVersion = ref(0)
+  const dungeonStateReady = ref(false)
+  const activeDungeonIds = ref(new Set<string>())
+  const cooldownDungeonIds = ref(new Set<string>())
+  const dungeonStateVersion = ref(0)
 
   /** OP.GG Pal/human spawn locations, selected independently of marker filters. */
   const spawnCatalog = shallowRef<SpawnLocationCatalog | null>(null)
@@ -245,12 +267,14 @@ export const useOpggMapStore = defineStore('opggMap', () => {
         }
         filterKeysByZone.set(zone, filterKeys)
         filterKeysByGroupByZone.set(zone, filterKeysByGroup)
+        filterKeysVersion.value++
         const nextErrors = { ...zoneErrors.value }
         delete nextErrors[zone]
         zoneErrors.value = nextErrors
         if (activeZone.value === zone) {
           rawMarkers.value = markers
           markerDataZone = zone
+          markCollectedEffigies()
         }
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : 'Failed to load markers'
@@ -409,12 +433,12 @@ export const useOpggMapStore = defineStore('opggMap', () => {
 
   // ── Visibility filters ───────────────────────────────────────────────────
 
-  /** `visibleTypes` guarda os tipos **ocultos** (vazio = tudo visível). */
+  /** `visibleTypes` guarda os tipos **visíveis** (vazio = tudo oculto). */
   function isTypeVisible(type: string): boolean {
-    return !visibleTypes.has(type)
+    return visibleTypes.has(type)
   }
 
-  /** Alterna a visibilidade de um tipo (o set guarda os **ocultos**). */
+  /** Alterna a visibilidade de um tipo (o set guarda os **visíveis**). */
   function toggleType(type: string): void {
     if (visibleTypes.has(type)) visibleTypes.delete(type)
     else visibleTypes.add(type)
@@ -423,9 +447,7 @@ export const useOpggMapStore = defineStore('opggMap', () => {
   /** Show only one specific type */
   function showOnlyType(type: string): void {
     visibleTypes.clear()
-    for (const t of allFilterKeys()) {
-      if (t !== type) visibleTypes.add(t)
-    }
+    visibleTypes.add(type)
   }
 
   function allFilterKeys(): Set<string> {
@@ -443,18 +465,16 @@ export const useOpggMapStore = defineStore('opggMap', () => {
       for (const key of zoneGroups.get(group) ?? []) typesInGroup.add(key)
     }
     if (visible) {
-      for (const t of typesInGroup) visibleTypes.delete(t)
-    } else {
       for (const t of typesInGroup) visibleTypes.add(t)
+    } else {
+      for (const t of typesInGroup) visibleTypes.delete(t)
     }
   }
 
   function setAllVisible(visible: boolean): void {
-    if (visible) {
-      visibleTypes.clear()
-    } else {
-      for (const key of allFilterKeys()) visibleTypes.add(key)
-    }
+    visibleTypes.clear()
+    if (!visible) return
+    for (const key of allFilterKeys()) visibleTypes.add(key)
   }
 
   function resetFilters(): void {
@@ -482,7 +502,14 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     const q = search.value.trim().toLowerCase()
     return rawMarkers.value.filter((m) => {
       // Type visibility
-      if (visibleTypes.size > 0 && visibleTypes.has(markerFilterKey(m))) return false
+      if (!visibleTypes.has(markerFilterKey(m))) return false
+      if (
+        hideCollectedEffigies.value &&
+        m.type === 'LifmunkEffigy' &&
+        collectedEffigyIds.value.has(m.id)
+      ) {
+        return false
+      }
       // Search
       if (q.length >= 2) {
         const label = markerDisplayName(m).toLowerCase()
@@ -492,6 +519,16 @@ export const useOpggMapStore = defineStore('opggMap', () => {
       }
       return true
     })
+  })
+
+  const allTypesVisible = computed(() => {
+    void filterKeysVersion.value
+    const keys = allFilterKeys()
+    if (keys.size === 0) return false
+    for (const key of keys) {
+      if (!visibleTypes.has(key)) return false
+    }
+    return true
   })
 
   // ── Computed: types/groups for sidebar ───────────────────────────────────
@@ -537,6 +574,116 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     const key = checkedKeyFor(marker, rawMarkers.value)
     const map = collisionMarkerIds.has(marker.id) ? distinctCheckedMap : checkedMap
     return map.has(key)
+  }
+
+  function setHideCollectedEffigies(hidden: boolean): void {
+    hideCollectedEffigies.value = hidden
+    try {
+      localStorage.setItem(HIDE_COLLECTED_EFFIGIES_KEY, String(hidden))
+    } catch {
+      // preferência fica só nesta sessão
+    }
+  }
+
+  function markChecked(marker: Marker): void {
+    if (isChecked(marker)) return
+    const key = checkedKeyFor(marker, rawMarkers.value)
+    const collision = collisionMarkerIds.has(marker.id)
+    const map = collision ? distinctCheckedMap : checkedMap
+    map.set(key, { key, x: marker.lat, y: marker.lng })
+  }
+
+  function markCollectedEffigies(): void {
+    let changed = false
+    for (const marker of rawMarkers.value) {
+      if (marker.type !== 'LifmunkEffigy' || !collectedEffigyIds.value.has(marker.id)) continue
+      if (isChecked(marker)) continue
+      markChecked(marker)
+      changed = true
+    }
+    if (!changed) return
+    persistChecked(CHECKED_KEY, checkedMap)
+    persistChecked(DISTINCT_CHECKED_KEY, distinctCheckedMap)
+  }
+
+  /** Ids vindos do save. Só acrescenta; não desmarca o que o jogador marcou à mão. */
+  function applyCollectedEffigies(ids: string[]): void {
+    collectedEffigyIds.value = new Set(ids)
+    markCollectedEffigies()
+  }
+
+  function applyTravelUnlock(
+    known: readonly { x: number; y: number }[],
+    unlocked: readonly { x: number; y: number }[],
+  ): void {
+    knownTravelCoords.value = new Set(known.map((point) => travelCoordKey(point.x, point.y)))
+    unlockedTravelCoords.value = new Set(unlocked.map((point) => travelCoordKey(point.x, point.y)))
+    travelUnlockReady.value = true
+    travelUnlockVersion.value++
+  }
+
+  function clearTravelUnlock(): void {
+    if (!travelUnlockReady.value) return
+    travelUnlockReady.value = false
+    knownTravelCoords.value = new Set()
+    unlockedTravelCoords.value = new Set()
+    travelUnlockVersion.value++
+  }
+
+  function isTravelSaveDriven(marker: Marker): boolean {
+    return (
+      travelUnlockReady.value &&
+      isTravelMarkerType(marker.type) &&
+      knownTravelCoords.value.has(travelCoordKey(marker.ingameX, marker.ingameY))
+    )
+  }
+
+  function isTravelUnlocked(marker: Marker): boolean {
+    return unlockedTravelCoords.value.has(travelCoordKey(marker.ingameX, marker.ingameY))
+  }
+
+  function isTravelLocked(marker: Marker): boolean {
+    return isTravelSaveDriven(marker) && !isTravelUnlocked(marker)
+  }
+
+  function applyDungeonState(activeIds: string[], cooldownIds: string[]): void {
+    activeDungeonIds.value = new Set(activeIds)
+    cooldownDungeonIds.value = new Set(cooldownIds)
+    dungeonStateReady.value = true
+    dungeonStateVersion.value++
+  }
+
+  function clearDungeonState(): void {
+    if (!dungeonStateReady.value) return
+    dungeonStateReady.value = false
+    activeDungeonIds.value = new Set()
+    cooldownDungeonIds.value = new Set()
+    dungeonStateVersion.value++
+  }
+
+  function isDungeonSaveDriven(marker: Marker): boolean {
+    return (
+      dungeonStateReady.value &&
+      isDungeonPortalMarker(marker) &&
+      (activeDungeonIds.value.has(marker.id) || cooldownDungeonIds.value.has(marker.id))
+    )
+  }
+
+  function isDungeonActive(marker: Marker): boolean {
+    return activeDungeonIds.value.has(marker.id)
+  }
+
+  function isSaveDrivenMarker(marker: Marker): boolean {
+    return isTravelSaveDriven(marker) || isDungeonSaveDriven(marker)
+  }
+
+  function isSaveMarkerOn(marker: Marker): boolean {
+    if (isDungeonSaveDriven(marker)) return isDungeonActive(marker)
+    return isTravelUnlocked(marker)
+  }
+
+  function isSaveMarkerLocked(marker: Marker): boolean {
+    return isSaveDrivenMarker(marker) && !isSaveMarkerOn(marker)
   }
 
   function toggleChecked(marker: Marker): boolean {
@@ -635,6 +782,7 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     loading,
     error,
     visibleTypes,
+    allTypesVisible,
     expandedGroups,
     markerSize,
     search,
@@ -664,6 +812,23 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     expandAllGroups,
     toggleChecked,
     isChecked,
+    hideCollectedEffigies,
+    setHideCollectedEffigies,
+    applyCollectedEffigies,
+    travelUnlockReady,
+    travelUnlockVersion,
+    applyTravelUnlock,
+    clearTravelUnlock,
+    isTravelSaveDriven,
+    isTravelUnlocked,
+    isTravelLocked,
+    dungeonStateVersion,
+    applyDungeonState,
+    clearDungeonState,
+    isDungeonSaveDriven,
+    isSaveDrivenMarker,
+    isSaveMarkerOn,
+    isSaveMarkerLocked,
     checkedCountForType,
     selectMarker,
     markIngame,

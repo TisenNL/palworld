@@ -94,6 +94,29 @@ describe('serverHud batch mark queue', () => {
     vi.useRealTimers()
   })
 
+  it('releases live position polling only when the map and list guide are idle', async () => {
+    vi.useFakeTimers()
+    const store = useServerHudStore()
+
+    store.setMapHoldsPlayerPosition(true)
+    store.startPlayerPositionPolling()
+    await vi.waitFor(() => expect(apiMocks.getPlayerPositionState).toHaveBeenCalledTimes(1))
+
+    store.releasePlayerPositionPollingIfIdle(false)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(apiMocks.getPlayerPositionState).toHaveBeenCalledTimes(2)
+
+    store.setMapHoldsPlayerPosition(false)
+    store.releasePlayerPositionPollingIfIdle(true)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(apiMocks.getPlayerPositionState).toHaveBeenCalledTimes(3)
+
+    store.releasePlayerPositionPollingIfIdle(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(apiMocks.getPlayerPositionState).toHaveBeenCalledTimes(3)
+    vi.useRealTimers()
+  })
+
   it('stops live position polling when disabled and persists the setting', async () => {
     vi.useFakeTimers()
     const store = useServerHudStore()

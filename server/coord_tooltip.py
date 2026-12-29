@@ -35,7 +35,9 @@ from .marker_timing import (
     current_ocr_context,
     record_ocr_meta,
 )
+from .live_eggs import read_live_eggs
 from .player_position import read_palworld_position
+from .save_progress import read_collected_effigies, read_dungeon_progress, read_list_progress
 
 PORT = int(os.environ.get("PALWORLD_PORT", "8765"))
 VERSION = "tooltip-v20-game-marker"
@@ -1132,6 +1134,10 @@ HTTP_LOG_ALL = _env_flag("PALWORLD_HTTP_LOG_ALL", "0")
 _QUIET_EXACT_PATHS = frozenset(
     {
         "/player-position/state",
+        "/live-eggs/state",
+        "/save-progress/effigies",
+        "/save-progress/lists",
+        "/save-progress/dungeons",
         "/direction-arrow/state",
         "/game-marker/state",
         "/mouse-loop/state",
@@ -1266,6 +1272,22 @@ class Handler(BaseHTTPRequestHandler):
         if not self._request_allowed():
             return
         parsed = urlparse(self.path)
+        if parsed.path == "/live-eggs/state":
+            try:
+                self._json(200, read_live_eggs())
+            except OSError as exc:
+                self._json(
+                    500,
+                    {
+                        "ok": False,
+                        "status": "probe_error",
+                        "eggs": [],
+                        "updatedAt": "",
+                        "error": str(exc),
+                    },
+                )
+            return
+
         if parsed.path == "/player-position/state":
             try:
                 self._json(200, read_palworld_position())
@@ -1281,6 +1303,18 @@ class Handler(BaseHTTPRequestHandler):
                         "error": str(exc),
                     },
                 )
+            return
+
+        if parsed.path == "/save-progress/effigies":
+            self._json(200, read_collected_effigies())
+            return
+
+        if parsed.path == "/save-progress/lists":
+            self._json(200, read_list_progress())
+            return
+
+        if parsed.path == "/save-progress/dungeons":
+            self._json(200, read_dungeon_progress())
             return
 
         if parsed.path == "/direction-arrow/state":

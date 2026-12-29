@@ -77,6 +77,31 @@ Offsets obtidos dos metadados de reflexão do Unreal. Validação ao vivo: pitch
 `ControlRotation` do controller (`+0x308`) girando a câmera, e FOV coerente. Yaw 0 = +X (norte do
 mapa) e cresce em sentido horário, para +Y (leste).
 
+## Ovos carregados
+
+[server/live_eggs.py](../server/live_eggs.py) usa a mesma sessão read-only e a mesma build validada.
+`GET /live-eggs/state` lista só os ovos selvagens que o jogo já carregou perto do jogador.
+
+Cadeia, nesta build:
+
+| Passo | Offset |
+|---|---|
+| UWorld → Levels | `+0x170` |
+| ULevel → Actors | `+0x98` |
+| ator do ovo → MapObjectModel | `+0x3C0` |
+| modelo → ConcreteModel | `+0x238` |
+| concreto → ModuleRepInfoArray | `+0xC8`, itens em `+0x108` |
+| item do módulo → Module | `+0x10`, stride `0x18` |
+| módulo → TargetContainer | `+0x78` |
+| container → ItemSlotArray | `+0x70` |
+| slot → ItemId dinâmico | `+0x134` |
+| UWorld → coleção de subsystems | `+0x7E0` |
+| coleção → PalDynamicItemWorldSubsystem | `+0x218` |
+| subsystem → DynamicItemDataMap_InServer | `+0xB0`, stride `0x30` |
+| registro do ovo → CharacterID | `+0x70` |
+
+O prefixo `BOSS_` marca Alpha. O `SaveParameter` do ovo no chão fica vazio. A pool de FName fica no RVA `0x90F4650` e precisa continuar resolvendo `None` no índice 0. Update do jogo exige revalidar estes offsets junto com o hash.
+
 ## Seta 3D no jogo
 
 [server/direction_arrow.py](../server/direction_arrow.py) desenha uma janela transparente própria, sempre
@@ -125,6 +150,17 @@ Nada é injetado no jogo.
 - Polling parava após a 1ª consulta: `pollPlayerPosition` chamava `stopPlayerPositionPolling()` (desliga o polling). Não chamar.
   Teste de regressão em `tests/batchMark.spec.ts`.
 - ESLint `vue/return-in-computed-property`: switch de computed precisa de `default`.
+
+## Efígies coletadas
+
+O companion lê a memória do processo. Aqui o progresso vem do save local, só leitura:
+`%LOCALAPPDATA%\Pal\Saved\SaveGames\<conta>\<mundo>\Players\*.sav`.
+O campo `RelicObtainForInstanceFlag` guarda as efígies Lifmunk. Os outros tipos, inclusive Relaxaurus,
+ficam em `RelicObtainForInstanceFlagByType`. Os dois mapas entram na leitura.
+`tools/data/effigy-instances.json` liga 406 desses GUIDs à posição do marcador; 1 efígie do mapa
+não tem par no catálogo e continua visível. `GET /save-progress/effigies` devolve os ids.
+O mapa marca essas efígies e, por padrão, esconde. O save só grava no autosave, então uma
+efígie pega agora pode levar alguns minutos para sumir.
 
 ## Testes
 

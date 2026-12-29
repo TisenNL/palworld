@@ -15,7 +15,11 @@ import { progressSchema, type ProgressPayload } from '@/types/progress'
 import {
   arenaLoopStateSchema,
   autoLoopStateSchema,
+  collectedEffigiesSchema,
+  collectedListsSchema,
+  dungeonPortalsSchema,
   directionArrowStateSchema,
+  liveEggsStateSchema,
   gameMarkerStateSchema,
   healthSchema,
   mouseLoopStateSchema,
@@ -23,8 +27,12 @@ import {
   playerPositionStateSchema,
   type ArenaLoopState,
   type AutoLoopState,
+  type CollectedEffigiesState,
+  type CollectedListsState,
+  type DungeonPortalsState,
   type DirectionArrowState,
   type DirectionTarget,
+  type LiveEggsState,
   type GameMarkerState,
   type HealthState,
   type MouseLoopState,
@@ -122,6 +130,16 @@ export const api = {
     json('/game-marker/state', gameMarkerStateSchema, { cache: 'no-store' }),
   getPlayerPositionState: (): Promise<PlayerPositionState> =>
     json('/player-position/state', playerPositionStateSchema, { cache: 'no-store' }),
+  getLiveEggsState: async (): Promise<LiveEggsState> => {
+    const response = await request('/live-eggs/state', { cache: 'no-store' }, 20_000)
+    return liveEggsStateSchema.parse(await response.json())
+  },
+  getCollectedEffigies: (): Promise<CollectedEffigiesState> =>
+    json('/save-progress/effigies', collectedEffigiesSchema, { cache: 'no-store' }),
+  getCollectedLists: (): Promise<CollectedListsState> =>
+    json('/save-progress/lists', collectedListsSchema, { cache: 'no-store' }),
+  getDungeonPortals: (): Promise<DungeonPortalsState> =>
+    json('/save-progress/dungeons', dungeonPortalsSchema, { cache: 'no-store' }),
   startDirectionArrow: (
     target: DirectionTarget,
     stopOnArrival: boolean,

@@ -9,6 +9,8 @@ const props = defineProps<{
   marker: Marker
   checked: boolean       // Discovered / Found status
   batchSelected?: boolean // Selected for batch in-game marking
+  statusOn?: string
+  statusOff?: string
 }>()
 
 const emit = defineEmits<{
@@ -137,7 +139,7 @@ const level   = computed(() => {
             </svg>
           </template>
         </span>
-        <span>{{ checked ? 'Discovered' : 'Not Discovered' }}</span>
+        <span>{{ checked ? (statusOn ?? 'Discovered') : (statusOff ?? 'Not Discovered') }}</span>
       </button>
     </div>
   </div>

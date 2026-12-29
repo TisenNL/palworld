@@ -14,6 +14,21 @@ export const checkCategories = [
 ] as const
 
 export type CheckCategory = (typeof checkCategories)[number]
+
+export const saveSyncCategories = [
+  'alphas',
+  'bounties',
+  'effigies',
+  'towers',
+  'journals',
+  'travel',
+] as const
+
+export type SaveSyncCategory = (typeof saveSyncCategories)[number]
+
+export function isSaveSyncCategory(category: string): category is SaveSyncCategory {
+  return (saveSyncCategories as readonly string[]).includes(category)
+}
 export type CheckedItems = Record<string, true>
 export type Checks = Record<CheckCategory, CheckedItems>
 
@@ -44,6 +59,7 @@ export const preferencesSchema = z.object({
   mapBrowseGroup: z.string().default(''),
   listBrowseGroup: z.string().default(''),
   listBrowseLayer: z.string().default(''),
+  listReadSave: z.boolean().default(true),
 })
 
 const cakeValuesSchema = z.record(z.string(), z.number().nonnegative()).default({})

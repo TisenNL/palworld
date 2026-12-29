@@ -37,6 +37,13 @@
   filter: grayscale(0.6) brightness(0.7);
 }
 
+/* fast travel não descoberto e dungeon em cooldown: visível, mas apagado */
+.palworld-map-marker-locked .palworld-map-marker-image {
+  opacity: 0.55;
+  filter: grayscale(1) brightness(0.85);
+  border-color: #8b93a7 !important;
+}
+
 /* hover state */
 .palworld-map-marker-image:hover {
   transform: scale(1.15);
