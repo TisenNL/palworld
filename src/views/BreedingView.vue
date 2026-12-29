@@ -9,7 +9,7 @@ import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
 import { useToast } from 'primevue/usetoast'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import PalChip from '@/components/breeding/PalChip.vue'
 import { createBreedingEngine, type BreedPath } from '@/domain/breeding'
@@ -32,6 +32,9 @@ const missing = ref<string[]>([])
 const includeTarget = ref(true)
 const hideIgnore = ref(true)
 const worker = useBreedingWorker(() => checklist.breedData)
+onMounted(() => {
+  void checklist.ensureBreedData()
+})
 
 const pals = computed(() =>
   [...(checklist.breedData?.pals ?? [])].sort((first, second) => {

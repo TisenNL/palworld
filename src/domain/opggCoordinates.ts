@@ -42,7 +42,8 @@ export interface MapWindow {
   maxY: number
 }
 
-export type MapZone = 'palpagos' | 'world-tree'
+export const MAP_ZONES = ['palpagos', 'world-tree'] as const
+export type MapZone = (typeof MAP_ZONES)[number]
 
 /** Retorna o mapWindow correto para cada zona. */
 export function getMapWindow(zone: MapZone): MapWindow {

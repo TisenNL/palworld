@@ -51,7 +51,7 @@ export type MarkerCounts = z.infer<typeof markerCountsSchema>
 
 // ── Zone ──────────────────────────────────────────────────────────────────────
 
-export type MapZone = 'palpagos' | 'world-tree'
+export type { MapZone } from '@/domain/opggCoordinates'
 
 // ── Groups ────────────────────────────────────────────────────────────────────
 

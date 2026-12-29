@@ -187,6 +187,7 @@ watch(visible, () => {
 })
 
 onMounted(() => {
+  void checklist.ensureBreedData()
   void server.refreshHealth()
   void server.pollDirectionArrow()
   server.startLiveEggPolling()

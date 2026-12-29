@@ -48,7 +48,7 @@ const coordsText        = ref('X / Y')
 const searchInput       = ref('')
 const mouseLoopSeconds  = ref(40)
 const markInGameRunning = ref(false)
-const spawnLocationsExpanded = ref(true)
+const spawnLocationsExpanded = ref(false)
 const spawnTab = ref<'pals' | 'humans'>('pals')
 const spawnSearch = ref('')
 
@@ -64,8 +64,13 @@ async function focusRouteCoords(): Promise<void> {
 }
 
 // ── Initialize ────────────────────────────────────────────────────────────
+watch(spawnLocationsExpanded, (open) => {
+  if (open) void mapStore.loadSpawnCatalog()
+})
+
 onMounted(async () => {
   await mapStore.initialize()
+  void checklist.ensureMapIcons()
   void server.pollGameMarker()
   void server.pollMouseLoop()
   server.setMapHoldsPlayerPosition(true)
@@ -195,7 +200,7 @@ const playerPositionStatusText = computed(() => {
 const allMarkersVisible = computed(() => mapStore.allTypesVisible)
 
 function toggleAllMarkers(): void {
-  mapStore.setAllVisible(!allMarkersVisible.value)
+  void mapStore.setAllVisible(!allMarkersVisible.value)
 }
 
 function isGroupPartiallyVisible(group: string): boolean {
@@ -632,7 +637,7 @@ async function toggleMouseLoop() {
               <button
                 class="filter-group__all-btn"
                 type="button"
-                @click="mapStore.setGroupVisible(group, isGroupPartiallyVisible(group) ? false : true)"
+                @click="void mapStore.setGroupVisible(group, isGroupPartiallyVisible(group) ? false : true)"
               >
                 {{ isGroupPartiallyVisible(group) ? 'Hide' : 'All' }}
               </button>

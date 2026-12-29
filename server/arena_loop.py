@@ -67,7 +67,7 @@ class ArenaLoop(AutoLoop):
     def snapshot(self) -> dict:
         with self._lock:
             snap = dict(self._state)
-        snap.update(active=self.active, calibrating=False, steps=list(self._steps), config=dict(self._cfg))
+        snap.update(active=self.active, steps=list(self._steps))
         return snap
 
     def start(self, cfg: dict) -> None:  # type: ignore[override]

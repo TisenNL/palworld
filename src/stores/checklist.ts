@@ -87,6 +87,8 @@ export const useChecklistStore = defineStore('checklist', () => {
   let saveTimer: number | undefined
   let serverBaseline = emptyProgress()
   let saveQueue: Promise<void> = Promise.resolve()
+  let breedLoad: Promise<void> | null = null
+  let mapIconsLoad: Promise<void> | null = null
 
   const layers = computed<MapLayer[]>(() => {
     if (!data.value) return []
@@ -240,6 +242,36 @@ export const useChecklistStore = defineStore('checklist', () => {
     }, 350)
   }
 
+  async function ensureBreedData(): Promise<void> {
+    if (breedData.value) return
+    if (!breedLoad) {
+      breedLoad = api
+        .getBreedData()
+        .then((breeds) => {
+          breedData.value = breeds
+        })
+        .finally(() => {
+          breedLoad = null
+        })
+    }
+    await breedLoad
+  }
+
+  async function ensureMapIcons(): Promise<void> {
+    if (mapIcons.value) return
+    if (!mapIconsLoad) {
+      mapIconsLoad = api
+        .getMapIcons()
+        .then((icons) => {
+          mapIcons.value = icons
+        })
+        .finally(() => {
+          mapIconsLoad = null
+        })
+    }
+    await mapIconsLoad
+  }
+
   function exportProgress(): ProgressPayload {
     return payload()
   }
@@ -261,16 +293,12 @@ export const useChecklistStore = defineStore('checklist', () => {
       const locallyOwned = readChecked(BREED_OWNED_STORAGE_KEY)
       Object.assign(breedOwned, locallyOwned)
 
-      const [game, breeds, icons, remote] = await Promise.all([
+      const [game, remote] = await Promise.all([
         api.getData(),
-        api.getBreedData(),
-        api.getMapIcons(),
         api.getProgress().catch(() => null),
       ])
       serverBaseline = remote ?? emptyProgress()
       data.value = game
-      breedData.value = breeds
-      mapIcons.value = icons
       const local = readLocalProgress()
       const current = local && (!remote || local.revision >= remote.revision) ? local : remote
       if (current) {
@@ -360,6 +388,8 @@ export const useChecklistStore = defineStore('checklist', () => {
     layers,
     entries,
     initialize,
+    ensureBreedData,
+    ensureMapIcons,
     isDone,
     setDone,
     toggleDone,

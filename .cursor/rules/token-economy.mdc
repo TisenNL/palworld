@@ -1,0 +1,12 @@
+---
+description: Modo estrito de economia de tokens em código existente
+alwaysApply: true
+---
+
+Modo estrito de economia de tokens em código existente.
+- Não leia arquivos inteiros nem faça varredura de repositório.
+- Use apenas os caminhos de arquivo que eu informar; se faltar algum, peça o nome exato antes de abrir.
+- Em arquivos grandes, datasets, JSONs, saves, logs ou código não alterado, faça 0 leituras; use grep com limite de linhas só no trecho alvo.
+- Não explique o código atual, não reescreva arquivos inteiros e não faça refatoração fora do diff pedido.
+- Aplique apenas o patch mínimo no trecho exato.
+- Responda no máximo com: arquivo(s), diff curto e comando de teste.

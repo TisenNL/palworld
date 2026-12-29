@@ -206,11 +206,9 @@ class TimingCollector:
             "total_ms": round(total_ms, 3),
             "variants_count": variants_count,
             "winning_variant_idx": winning_variant_idx,
-            "result": result,
             "consensus_count": consensus_count,
-            "all_scores": all_scores,
-            "variant_scores": variant_scores,
             "first_variant_won": bool(first_variant_won),
+            "ok": bool(result),
             "cold_start": cold,
         })
 

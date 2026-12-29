@@ -1,12 +1,8 @@
 import { toGamePoint } from '@/domain/opggCoordinates'
 import type { ListEntry, MapLayer, StorageKey } from '@/types/data'
+import type { Marker } from '@/types/opggMarker'
 
-export interface ListGuideMarker {
-  ingameX: number
-  ingameY: number
-  gameZ: number
-  type: string
-}
+export type ListGuideMarker = Pick<Marker, 'ingameX' | 'ingameY' | 'gameZ' | 'type'>
 
 const STORAGE_MARKER_TYPES: Partial<Record<StorageKey, readonly string[]>> = {
   alphas: ['FieldBoss', 'Dungeon'],

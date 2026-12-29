@@ -185,7 +185,7 @@ def read_game_coordinate(bbox: Tuple[int, int, int, int]) -> Optional[Tuple[int,
     if ocr_selector is None:
         return None
     try:
-        value = ocr_selector.recognize_bbox(bbox, save_debug=True, fast=True)
+        value = ocr_selector.recognize_bbox(bbox, save_debug=False, fast=True)
         first, second = value.split(",", 1)
         return int(first.strip()), int(second.strip())
     except (RuntimeError, TypeError, ValueError):
@@ -290,10 +290,18 @@ def load_progress_file() -> dict:
             "version": int(data.get("version") or 1),
             "revision": max(0, int(data.get("revision") or 0)),
             "checks": {
-                key: checks.get(key) if isinstance(checks.get(key), dict) else {}
+                key: {str(item): True for item, flag in (checks.get(key) or {}).items() if flag}
+                if isinstance(checks.get(key), dict)
+                else {}
                 for key in CHECK_KEYS
             },
-            "breedOwned": data.get("breedOwned") if isinstance(data.get("breedOwned"), dict) else {},
+            "breedOwned": {
+                str(item): True
+                for item, flag in (
+                    data.get("breedOwned") if isinstance(data.get("breedOwned"), dict) else {}
+                ).items()
+                if flag
+            },
             "prefs": prefs,
             "updatedAt": str(data.get("updatedAt") or ""),
         }
@@ -350,7 +358,7 @@ def save_progress_file(body: dict) -> dict:
             payload["cake"] = stored["cake"]
         PROGRESS_PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp = PROGRESS_PATH.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         tmp.replace(PROGRESS_PATH)
     return {
         "ok": True,
@@ -566,7 +574,7 @@ class OcrSelector:
                 game_input.focus_game()
                 time.sleep(0.1)
             bbox = game_coordinate_box()
-            copied = self.recognize_bbox(bbox, save_debug=True)
+            copied = self.recognize_bbox(bbox, save_debug=False)
             self.root.after(0, lambda value=copied: self._copy_result(value))
         except Exception as exc:
             message = str(exc) or exc.__class__.__name__
@@ -576,7 +584,7 @@ class OcrSelector:
 
     def _recognize(self, bbox: Tuple[int, int, int, int]) -> None:
         try:
-            copied = self.recognize_bbox(bbox, save_debug=True)
+            copied = self.recognize_bbox(bbox, save_debug=False)
             self.root.after(0, lambda value=copied: self._copy_result(value))
         except Exception as exc:
             message = str(exc) or exc.__class__.__name__
@@ -806,7 +814,6 @@ class OcrSelector:
                     avg_win = score_sum / max(1, count)
                 record_ocr_meta(avg_win, consensus_count)
             if not copied:
-                print(f"OCR white-mask raw: {raw_attempts}", flush=True)
                 raise RuntimeError("No white coordinate text was recognized.")
             return copied
         finally:
@@ -818,7 +825,6 @@ class OcrSelector:
         self.root.update()
         with ocr_lock:
             ocr_state.update(active=False, status="copied", text=value, error="")
-        print(f"OCR copied: {value}", flush=True)
 
     def cancel(self) -> None:
         self.win.withdraw()

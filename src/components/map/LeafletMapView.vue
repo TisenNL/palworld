@@ -246,6 +246,18 @@ function rebuildIndex(markers: Marker[]) {
   for (const m of markers) filteredMarkersById.set(m.id, m)
 }
 
+function markersInViewport(markers: Marker[]): Marker[] {
+  if (!mapInstance) return markers
+  const bounds = mapInstance.getBounds().pad(0.35)
+  const selectedId = mapStore.selectedMarker?.id
+  return markers.filter(
+    (marker) =>
+      marker.id === selectedId ||
+      mapStore.selectedMarkerIds.has(marker.id) ||
+      bounds.contains([marker.lat, marker.lng]),
+  )
+}
+
 // ── syncMarkers — diff-based update (no full rebuild) ────────────────────
 let syncToken = 0
 
@@ -279,12 +291,13 @@ function scheduleChunk(run: () => void): void {
 function syncMarkers(): void {
   const token = ++syncToken
   const current = mapStore.filteredMarkers
-  const currentIds = new Set(current.map((mk) => mk.id))
+  rebuildIndex(current)
+  const visible = markersInViewport(current)
+  const currentIds = new Set(visible.map((mk) => mk.id))
 
   removeStaleMarkers(currentIds)
-  rebuildIndex(current)
 
-  const toAdd = current.filter((mk) => !leafletMarkers.has(mk.id))
+  const toAdd = visible.filter((mk) => !leafletMarkers.has(mk.id))
   if (toAdd.length <= CHUNK_SIZE) {
     for (const marker of toAdd) addMarkerToMap(marker)
     return
@@ -464,6 +477,7 @@ function initMap() {
     updateZoomPercent(mapInstance.getZoom())
     const c = mapInstance.getCenter()
     mapStore.updateCamera({ lat: c.lat, lng: c.lng, zoom: mapInstance.getZoom(), zone: props.mapZone })
+    syncMarkers()
   })
 
   updateZoomPercent(zoom)
@@ -533,8 +547,12 @@ function refreshSelectionIcons() {
 
 watch(
   () => [...mapStore.selectedMarkerIds].join(','),
-  () => { refreshSelectionIcons() },
+  () => {
+    refreshSelectionIcons()
+    syncMarkers()
+  },
 )
+watch(() => mapStore.selectedMarker, () => { syncMarkers() })
 
 watch(() => props.mapZone, async (newZone) => {
   if (!mapInstance) return

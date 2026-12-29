@@ -11,7 +11,7 @@ import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { z } from 'zod'
 
-import { isTreePoint } from '@/domain/opggCoordinates'
+import { isTreePoint, MAP_ZONES } from '@/domain/opggCoordinates'
 import { isDungeonPortalMarker } from '@/domain/dungeonPortal'
 import { isTravelMarkerType, travelCoordKey } from '@/domain/travelUnlock'
 import {
@@ -99,7 +99,7 @@ function loadCameraState(): MapCameraState | null {
         lat: z.number(),
         lng: z.number(),
         zoom: z.number(),
-        zone: z.enum(['palpagos', 'world-tree']),
+        zone: z.enum(MAP_ZONES),
       })
       .parse(JSON.parse(raw))
   } catch {
@@ -241,7 +241,9 @@ export const useOpggMapStore = defineStore('opggMap', () => {
   // ── Load data ────────────────────────────────────────────────────────────
 
   async function loadZone(zone: MapZone): Promise<void> {
-    if (markerDataZone === zone) return
+    const needsMarkers = activeZone.value === zone
+    if (needsMarkers && markerDataZone === zone) return
+    if (!needsMarkers && filterKeysByZone.has(zone)) return
     const existingLoad = zoneLoads.get(zone)
     if (existingLoad) return existingLoad
 
@@ -397,16 +399,15 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     return option?.name ?? selection.id
   })
 
-  /** Initialize both zones so All/Hide and group actions stay synchronized. */
+  async function ensureAllZoneFilterKeys(): Promise<void> {
+    await Promise.all([loadZone('palpagos'), loadZone('world-tree')])
+  }
+
+  /** Load the active zone first; the other zone waits for All/Hide or a zone switch. */
   async function initialize(): Promise<void> {
     loading.value = true
     error.value = ''
-    await Promise.all([
-      loadCounts(),
-      loadZone('palpagos'),
-      loadZone('world-tree'),
-      loadSpawnCatalog(),
-    ])
+    await Promise.all([loadCounts(), loadZone(activeZone.value)])
     if (markerDataZone !== activeZone.value) rawMarkers.value = []
     error.value = zoneErrors.value[activeZone.value] ?? ''
     loading.value = false
@@ -459,7 +460,8 @@ export const useOpggMapStore = defineStore('opggMap', () => {
   }
 
   /** Toggle all types in a group visible/hidden */
-  function setGroupVisible(group: string, visible: boolean): void {
+  async function setGroupVisible(group: string, visible: boolean): Promise<void> {
+    await ensureAllZoneFilterKeys()
     const typesInGroup = new Set<string>()
     for (const zoneGroups of filterKeysByGroupByZone.values()) {
       for (const key of zoneGroups.get(group) ?? []) typesInGroup.add(key)
@@ -471,7 +473,8 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     }
   }
 
-  function setAllVisible(visible: boolean): void {
+  async function setAllVisible(visible: boolean): Promise<void> {
+    if (visible) await ensureAllZoneFilterKeys()
     visibleTypes.clear()
     if (!visible) return
     for (const key of allFilterKeys()) visibleTypes.add(key)

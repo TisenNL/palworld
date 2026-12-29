@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { MAP_ZONES } from '@/domain/opggCoordinates'
+
 export const healthSchema = z.object({
   ok: z.boolean(),
   version: z.string(),
@@ -78,7 +80,7 @@ export const playerPositionSchema = z.object({
   gameX: z.number().finite(),
   gameY: z.number().finite(),
   gameZ: z.number().finite(),
-  mapZone: z.enum(['palpagos', 'world-tree']),
+  mapZone: z.enum(MAP_ZONES),
   updatedAt: z.string(),
 })
 
@@ -153,7 +155,7 @@ export const liveEggSchema = z.object({
   gameX: z.number().finite(),
   gameY: z.number().finite(),
   gameZ: z.number().finite(),
-  mapZone: z.enum(['palpagos', 'world-tree']).nullable(),
+  mapZone: z.enum(MAP_ZONES).nullable(),
   loaded: z.boolean().default(true),
 })
 

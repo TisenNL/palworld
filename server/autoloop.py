@@ -234,8 +234,6 @@ class AutoLoop:
             calibrating=self._calibrating,
             coords=coords,
             missingCoords=[k for k, v in coords.items() if v is None],
-            waits=dict(self._waits),
-            inputDelay=self._input_delay,
             steps=list(STEPS),
         )
         return snap

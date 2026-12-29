@@ -15,6 +15,7 @@ import { api } from '@/services/api'
 import type { ListEntry } from '@/types/data'
 import { markersSchema } from '@/types/opggMarker'
 import { useChecklistStore } from './checklist'
+import { useOpggMapStore } from './opggMap'
 import { usePreferencesStore } from './preferences'
 import { useServerHudStore } from './serverHud'
 
@@ -79,6 +80,11 @@ export const useListGuideStore = defineStore('listGuide', () => {
     if (!markerLoad) {
       markerLoad = (async () => {
         try {
+          const mapStore = useOpggMapStore()
+          if (mapStore.activeZone === 'palpagos' && mapStore.rawMarkers.length > 0) {
+            markerIndex = indexListGuideMarkers(mapStore.rawMarkers)
+            return
+          }
           const response = await fetch('/opgg-markers-palpagos.json')
           if (!response.ok) throw new Error('markers')
           const json: unknown = await response.json()
