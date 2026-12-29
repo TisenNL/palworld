@@ -2,13 +2,22 @@
 import { useToast } from 'primevue/usetoast'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import { filterLiveEggs, liveEggTrackLabel, liveEggTypes } from '@/domain/liveEggs'
+import SafeImage from '@/components/common/SafeImage.vue'
+import {
+  filterLiveEggs,
+  liveEggIconUrl,
+  liveEggTrackLabel,
+  liveEggTypes,
+  livePalIconUrl,
+} from '@/domain/liveEggs'
+import { useChecklistStore } from '@/stores/checklist'
 import { useServerHudStore } from '@/stores/serverHud'
 import type { LiveEgg } from '@/types/server'
 
 const FILTER_KEY = 'palworld:eggs:filters'
 
 const server = useServerHudStore()
+const checklist = useChecklistStore()
 const toast = useToast()
 const query = ref('')
 const eggId = ref('')
@@ -63,6 +72,13 @@ const visible = computed(() =>
 )
 const nearbyCount = computed(() => eggs.value.filter((egg) => egg.loaded).length)
 const eggTypes = computed(() => liveEggTypes(eggs.value))
+const palIcons = computed(() => {
+  const icons = new Map<string, string>()
+  for (const pal of checklist.breedData?.pals ?? []) {
+    icons.set(pal.code.toLowerCase(), pal.icon)
+  }
+  return icons
+})
 const statusText = computed(() => {
   if (!server.online) return 'Start the local helper to read nearby eggs.'
   if (!state.value)
@@ -76,6 +92,10 @@ const statusText = computed(() => {
 function eggStatusLabel(egg: LiveEgg): string {
   const rarity = egg.alpha ? 'Alpha' : 'Common'
   return egg.loaded ? `${rarity} · Nearby` : `${rarity} · Remembered`
+}
+
+function palIconSrc(egg: LiveEgg): string {
+  return livePalIconUrl(egg.palId, palIcons.value.get(egg.palId.toLowerCase()) ?? '')
 }
 
 async function trackEgg(egg: LiveEgg): Promise<void> {
@@ -230,15 +250,32 @@ onBeforeUnmount(() => {
           v-for="egg in visible"
           :key="egg.id"
           class="eggs-row"
-          :class="{ tracked: trackedId === egg.id, remembered: !egg.loaded }"
+          :class="{ tracked: trackedId === egg.id, remembered: !egg.loaded, alpha: egg.alpha }"
           role="row"
         >
-          <span>
-            <strong>{{ egg.eggName }}</strong>
-            <small>{{ eggStatusLabel(egg) }}</small>
+          <span class="eggs-identity">
+            <span class="eggs-avatar eggs-avatar--egg">
+              <SafeImage
+                :src="liveEggIconUrl(egg.eggId)"
+                :alt="egg.eggName"
+                :fallback-label="egg.eggName"
+              />
+            </span>
+            <span class="eggs-copy">
+              <strong>{{ egg.eggName }}</strong>
+              <small>{{ eggStatusLabel(egg) }}</small>
+            </span>
           </span>
-          <span>{{ egg.palName }}</span>
-          <span>{{ egg.distanceMeters.toFixed(1) }} m</span>
+          <span class="eggs-identity">
+            <span class="eggs-avatar eggs-avatar--pal" :class="{ alpha: egg.alpha }">
+              <SafeImage :src="palIconSrc(egg)" :alt="egg.palName" :fallback-label="egg.palName" />
+            </span>
+            <span class="eggs-copy">
+              <strong>{{ egg.palName }}</strong>
+              <small>{{ egg.alpha ? 'Alpha Pal' : 'Wild Pal' }}</small>
+            </span>
+          </span>
+          <span class="eggs-distance">{{ egg.distanceMeters.toFixed(1) }} m</span>
           <button type="button" @click="trackEgg(egg)">Track</button>
         </div>
       </div>
@@ -284,7 +321,7 @@ onBeforeUnmount(() => {
 .eggs-filters button,
 .eggs-row button {
   border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  background: #171724;
+  background: var(--panel-solid, #171724);
   color: inherit;
   border-radius: 8px;
   padding: 8px 10px;
@@ -299,38 +336,103 @@ onBeforeUnmount(() => {
 }
 
 .eggs-table {
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
   overflow: hidden;
+  background: color-mix(in srgb, var(--panel-solid) 82%, transparent);
 }
 
 .eggs-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) minmax(160px, 1fr) 90px 88px;
-  gap: 12px;
+  grid-template-columns: minmax(220px, 1.45fr) minmax(200px, 1.2fr) 92px 92px;
+  gap: 14px;
   align-items: center;
-  padding: 12px 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  min-height: 68px;
+  padding: 10px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.eggs-row:not(.eggs-row--head):hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 
 .eggs-row--head {
+  min-height: 0;
   border-top: 0;
-  color: var(--muted, #8888aa);
-  font-size: 0.78rem;
+  padding-top: 12px;
+  padding-bottom: 10px;
+  color: var(--muted);
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.eggs-row strong,
-.eggs-row small {
-  display: block;
+.eggs-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
 }
 
-.eggs-row small {
-  color: var(--muted, #8888aa);
+.eggs-avatar {
+  display: grid;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.08), transparent 55%),
+    color-mix(in srgb, var(--panel-raised) 88%, #000);
+}
+
+.eggs-avatar--egg {
+  border-radius: 14px;
+  padding: 3px;
+}
+
+.eggs-avatar--pal {
+  border-radius: 50%;
+  padding: 2px;
+}
+
+.eggs-avatar--pal.alpha {
+  border-color: rgba(251, 191, 36, 0.7);
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.18);
+}
+
+.eggs-copy {
+  min-width: 0;
+}
+
+.eggs-copy strong,
+.eggs-copy small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eggs-copy strong {
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.eggs-copy small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.eggs-distance {
+  color: #d7e3f4;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .eggs-row.tracked {
-  background: rgba(96, 165, 250, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .eggs-row.remembered {
@@ -339,5 +441,43 @@ onBeforeUnmount(() => {
 
 .eggs-row button {
   cursor: pointer;
+}
+
+.eggs-row button:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-solid));
+}
+
+@media (max-width: 760px) {
+  .eggs-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'egg distance'
+      'pal action';
+    min-height: 0;
+    padding: 12px;
+  }
+
+  .eggs-row--head {
+    display: none;
+  }
+
+  .eggs-row > :nth-child(1) {
+    grid-area: egg;
+  }
+
+  .eggs-row > :nth-child(2) {
+    grid-area: pal;
+  }
+
+  .eggs-row > :nth-child(3) {
+    grid-area: distance;
+    justify-self: end;
+  }
+
+  .eggs-row > :nth-child(4) {
+    grid-area: action;
+    justify-self: end;
+  }
 }
 </style>

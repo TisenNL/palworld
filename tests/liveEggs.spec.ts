@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { filterLiveEggs, liveEggTrackLabel, liveEggTypes } from '@/domain/liveEggs'
+import {
+  filterLiveEggs,
+  liveEggIconUrl,
+  liveEggTrackLabel,
+  liveEggTypes,
+  livePalIconUrl,
+} from '@/domain/liveEggs'
 import type { LiveEgg } from '@/types/server'
 
 function egg(
@@ -58,5 +64,28 @@ describe('live eggs', () => {
       { id: 'PalEgg_Fire_01', name: 'Scorching Egg' },
     ])
     expect(liveEggTrackLabel(eggs[0]!)).toBe('Flambelle · Scorching Egg')
+  })
+
+  it('maps egg families and pals to their inventory icons', () => {
+    expect(liveEggIconUrl('PalEgg_Fire_03')).toContain('T_itemicon_Material_PalEgg_Fire_01.webp')
+    expect(liveEggIconUrl('PalEgg_Normal_05')).toContain('T_itemicon_Material_PalEgg.webp')
+    expect(liveEggIconUrl('PalEgg_MutationPal')).toContain(
+      'T_itemicon_Material_PalEgg_MutationPal.webp',
+    )
+    expect(liveEggIconUrl('PalEgg_SpecialMutationPal_02')).toContain(
+      'T_itemicon_Material_PalEgg_SpecialMutationPal.webp',
+    )
+    expect(liveEggIconUrl('PalEgg_WorldTreeDragon_01')).toContain(
+      'T_itemicon_Material_PalEgg_WorldTreeDragon_01.webp',
+    )
+    expect(livePalIconUrl('LavaGirl')).toContain('T_LavaGirl_icon_normal.webp')
+    expect(livePalIconUrl('BOSS_Boar')).toContain('T_Boar_icon_normal.webp')
+    expect(livePalIconUrl('YakushimaMonster002')).toContain(
+      'Yakushima/T_YakushimaMonster002_icon_normal.webp',
+    )
+    expect(livePalIconUrl('LavaGirl', 'https://cdn.paldb.cc/custom.webp')).toBe(
+      'https://cdn.paldb.cc/custom.webp',
+    )
+    expect(livePalIconUrl('')).toBe('')
   })
 })
