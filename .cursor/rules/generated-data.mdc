@@ -1,0 +1,10 @@
+---
+description: Não editar JSON, tiles ou dumps gerados; reconstruir pelos scripts
+globs: public/**,tools/**,scripts/**,download_opgg_data.py
+alwaysApply: false
+---
+
+- Não edite à mão JSON, tiles ou ícones gerados em `public/`.
+- Rebuild: `docs/agent-architecture.md` (seção Dados gerados).
+- Ids de marcador precisam continuar únicos (`scripts/convert_opgg_points.mjs`).
+- Não abra JSON inteiro no chat. Recorte no terminal se precisar inspecionar.

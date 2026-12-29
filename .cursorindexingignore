@@ -1,0 +1,22 @@
+# Fora do índice de busca. O agente ainda consegue ler se a tarefa pedir.
+# .cursorignore já bloqueia tiles, marcadores grandes e dumps.
+
+public/data.json
+public/breed.json
+public/wt-data.json
+public/map_icons.json
+public/opgg-marker-counts.json
+public/sw.js
+
+tools/data/
+docs/opgg-analysis.md
+
+# Sobras rastreadas na raiz (o .cursorignore já cobre o acesso)
+index.json
+points.json
+resources.json
+map_data_en_full.js
+treemap_data_en_full.js
+palpagos.html
+worldtree.html
+test_*.txt

@@ -8,6 +8,8 @@ __pycache__/
 .vite/
 .cache/
 .local/
+.kilo/
+.freebuff/
 assets/
 progress.json
 progress.json.tmp

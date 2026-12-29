@@ -1,0 +1,9 @@
+---
+description: Leitura de memória do Palworld, posição live, ovos e seta
+globs: server/player_position.py,server/live_eggs.py,server/direction_arrow.py,docs/live-player-position.md
+alwaysApply: false
+---
+
+- Só leitura. Preso ao SHA-256 validado. Sem varredura irrestrita.
+- Update do jogo: revalidar antes de mudar hash, assinatura ou offset (`docs/live-player-position.md`).
+- Não logar coordenada real do jogador.

@@ -1,0 +1,39 @@
+# Dados gerados e dumps grandes. O agente quase nunca precisa editar isto.
+# Nao ignore public/data.json, breed.json, wt-data.json nem map_icons.json:
+# testes importam esses arquivos. Eles ficam em .cursorindexingignore.
+
+public/map-tiles/
+public/opgg-map-tiles/
+public/opgg-spawn-locations/
+public/opgg-markers-palpagos.json
+public/opgg-markers-worldtree.json
+public/opgg-data/
+public/opgg-icons/
+public/icons/
+public/alpha-icons/
+public/cake-icons/
+public/ingredient-icons/
+
+server/static/
+tools/artifacts/
+tools/data/map_data_en.js
+tools/data/treemap_data_en.js
+tools/data/iv_en.json
+tools/data/breed_data_extracted.json
+opgg_analysis/
+
+# Sobras na raiz, sem uso no app
+map_data_en_full.js
+treemap_data_en_full.js
+index.json
+points.json
+resources.json
+palpagos.html
+worldtree.html
+test_*.txt
+
+# Artefatos de outros agentes e saidas de build ja cobertas pelo .gitignore
+.kilo/
+.freebuff/
+dist/
+test-results/

@@ -1,0 +1,42 @@
+{
+  "files.watcherExclude": {
+    "**/public/map-tiles/**": true,
+    "**/public/opgg-map-tiles/**": true,
+    "**/public/opgg-spawn-locations/**": true,
+    "**/public/opgg-icons/**": true,
+    "**/public/icons/**": true,
+    "**/public/alpha-icons/**": true,
+    "**/public/cake-icons/**": true,
+    "**/public/ingredient-icons/**": true,
+    "**/server/static/**": true,
+    "**/tools/artifacts/**": true,
+    "**/opgg_analysis/**": true,
+    "**/.kilo/**": true,
+    "**/.freebuff/**": true
+  },
+  "search.exclude": {
+    "**/public/map-tiles": true,
+    "**/public/opgg-map-tiles": true,
+    "**/public/opgg-spawn-locations": true,
+    "**/public/opgg-data": true,
+    "**/public/opgg-icons": true,
+    "**/public/icons": true,
+    "**/public/alpha-icons": true,
+    "**/public/cake-icons": true,
+    "**/public/ingredient-icons": true,
+    "**/public/opgg-markers-palpagos.json": true,
+    "**/public/opgg-markers-worldtree.json": true,
+    "**/public/data.json": true,
+    "**/public/breed.json": true,
+    "**/server/static": true,
+    "**/tools/artifacts": true,
+    "**/tools/data/map_data_en.js": true,
+    "**/tools/data/treemap_data_en.js": true,
+    "**/tools/data/iv_en.json": true,
+    "**/opgg_analysis": true,
+    "**/map_data_en_full.js": true,
+    "**/treemap_data_en_full.js": true,
+    "**/.kilo": true,
+    "**/.freebuff": true
+  }
+}
