@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import struct
 import threading
 from datetime import datetime
@@ -59,6 +60,22 @@ DYNAMIC_ITEM_SUBSYSTEM_CLASS = "PalDynamicItemWorldSubsystem"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BREED_PATH = PROJECT_ROOT / "public" / "breed.json"
+CACHE_PATH = PROJECT_ROOT / ".cache" / "live-eggs.json"
+# Pickup confirmation stays well inside the loaded-egg radius.
+NEAR_GONE_METERS = 35.0
+NEST_MATCH_CM = 500.0
+CACHE_EGG_FIELDS = (
+    "id",
+    "eggId",
+    "eggName",
+    "palId",
+    "palName",
+    "alpha",
+    "gameX",
+    "gameY",
+    "gameZ",
+    "mapZone",
+)
 
 EGG_ELEMENTS = {
     "Normal": "Common",
@@ -80,6 +97,9 @@ EGG_SIZES = {
 
 _READ_LOCK = threading.Lock()
 _PAL_NAMES: Optional[dict[str, str]] = None
+_CACHE_EGGS: dict[str, dict] = {}
+_CACHE_WORLD_KEY = ""
+_CACHE_LOADED = False
 
 
 def egg_label(egg_id: str) -> str:
@@ -318,8 +338,179 @@ def _read_eggs(memory: _Memory, world: int, player: tuple[float, float, float]) 
     return eggs
 
 
+def _egg_distance_m(egg: dict, player: tuple[float, float, float]) -> float:
+    return math.dist((egg["gameX"], egg["gameY"], egg["gameZ"]), player) / 100
+
+
+def _same_nest(left: dict, right: dict) -> bool:
+    return (
+        math.dist(
+            (left["gameX"], left["gameY"], left["gameZ"]),
+            (right["gameX"], right["gameY"], right["gameZ"]),
+        )
+        <= NEST_MATCH_CM
+    )
+
+
+def _known_pal(egg: dict) -> bool:
+    return bool(egg.get("palId")) and egg.get("palName") not in ("", "Unknown")
+
+
+def _cache_record(egg: dict) -> dict:
+    return {field: egg[field] for field in CACHE_EGG_FIELDS}
+
+
+def _with_live_fields(
+    egg: dict,
+    player: tuple[float, float, float],
+    *,
+    loaded: bool,
+) -> dict:
+    presented = _cache_record(egg)
+    presented["distanceMeters"] = round(_egg_distance_m(egg, player), 1)
+    presented["loaded"] = loaded
+    if presented["mapZone"] is None:
+        presented["mapZone"] = _position_zone(egg["gameX"], egg["gameY"])
+    return presented
+
+
+def merge_remembered_eggs(
+    cached: dict[str, dict],
+    live_eggs: list[dict],
+    player: tuple[float, float, float],
+) -> dict[str, dict]:
+    """Keep eggs seen nearby until they are picked up or replaced at the same nest."""
+    merged: dict[str, dict] = {}
+
+    for live in live_eggs:
+        previous = cached.get(live["id"])
+        record = _cache_record(live)
+        if previous and _known_pal(previous):
+            record["palId"] = previous["palId"]
+            record["palName"] = previous["palName"]
+            record["alpha"] = previous["alpha"]
+            if previous.get("eggId") and not record["eggId"]:
+                record["eggId"] = previous["eggId"]
+                record["eggName"] = previous["eggName"]
+        merged[live["id"]] = record
+
+    live_ids = {egg["id"] for egg in live_eggs}
+    for egg_id, remembered in cached.items():
+        if egg_id in live_ids:
+            continue
+        replaced = any(
+            live["id"] != egg_id and _same_nest(remembered, live) for live in live_eggs
+        )
+        if replaced:
+            continue
+        if _egg_distance_m(remembered, player) <= NEAR_GONE_METERS:
+            continue
+        merged[egg_id] = _cache_record(remembered)
+    return merged
+
+
+def present_remembered_eggs(
+    cached: dict[str, dict],
+    live_eggs: list[dict],
+    player: tuple[float, float, float],
+) -> list[dict]:
+    live_ids = {egg["id"] for egg in live_eggs}
+    eggs = [
+        _with_live_fields(egg, player, loaded=egg_id in live_ids)
+        for egg_id, egg in cached.items()
+    ]
+    eggs.sort(key=lambda egg: egg["distanceMeters"])
+    return eggs
+
+
+def _current_world_key() -> str:
+    root = Path(os.environ.get("LOCALAPPDATA", "")) / "Pal" / "Saved" / "SaveGames"
+    try:
+        players = [
+            path
+            for path in root.glob("*/*/Players/*.sav")
+            if not path.name.endswith("_dps.sav")
+        ]
+        if not players:
+            return ""
+        newest = max(players, key=lambda path: path.stat().st_mtime)
+        return newest.parent.parent.name
+    except OSError:
+        return ""
+
+
+def _load_egg_cache() -> None:
+    global _CACHE_EGGS, _CACHE_WORLD_KEY, _CACHE_LOADED
+    if _CACHE_LOADED:
+        return
+    _CACHE_LOADED = True
+    try:
+        payload = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    world_key = str(payload.get("worldKey") or "")
+    eggs = payload.get("eggs")
+    if not isinstance(eggs, list):
+        return
+    loaded: dict[str, dict] = {}
+    for row in eggs:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        try:
+            loaded[str(row["id"])] = _cache_record(
+                {
+                    "id": str(row["id"]),
+                    "eggId": str(row.get("eggId") or ""),
+                    "eggName": str(row.get("eggName") or "Egg"),
+                    "palId": str(row.get("palId") or ""),
+                    "palName": str(row.get("palName") or "Unknown"),
+                    "alpha": bool(row.get("alpha")),
+                    "gameX": float(row["gameX"]),
+                    "gameY": float(row["gameY"]),
+                    "gameZ": float(row["gameZ"]),
+                    "mapZone": row.get("mapZone")
+                    if row.get("mapZone") in ("palpagos", "world-tree")
+                    else None,
+                }
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    _CACHE_WORLD_KEY = world_key
+    _CACHE_EGGS = loaded
+
+
+def _save_egg_cache() -> None:
+    try:
+        CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "worldKey": _CACHE_WORLD_KEY,
+            "eggs": [_cache_record(egg) for egg in _CACHE_EGGS.values()],
+        }
+        tmp_path = CACHE_PATH.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(payload), encoding="utf-8")
+        tmp_path.replace(CACHE_PATH)
+    except OSError:
+        pass
+
+
+def remember_live_eggs(
+    live_eggs: list[dict],
+    player: tuple[float, float, float],
+) -> list[dict]:
+    global _CACHE_EGGS, _CACHE_WORLD_KEY
+    _load_egg_cache()
+    world_key = _current_world_key()
+    if world_key and _CACHE_WORLD_KEY and world_key != _CACHE_WORLD_KEY:
+        _CACHE_EGGS = {}
+    if world_key:
+        _CACHE_WORLD_KEY = world_key
+    _CACHE_EGGS = merge_remembered_eggs(_CACHE_EGGS, live_eggs, player)
+    _save_egg_cache()
+    return present_remembered_eggs(_CACHE_EGGS, live_eggs, player)
+
+
 def read_live_eggs() -> dict:
-    """Return loaded wild eggs for the validated game build."""
+    """Return remembered wild eggs for the validated game build."""
     with _READ_LOCK:
         session, failure = _open_game_session()
         if session is None:
@@ -350,7 +541,8 @@ def read_live_eggs() -> dict:
                     "waiting_for_player",
                     error="Waiting for the local player character to be available",
                 )
-            return _status("ready", eggs=_read_eggs(memory, world, player))
+            live_eggs = _read_eggs(memory, world, player)
+            return _status("ready", eggs=remember_live_eggs(live_eggs, player))
         except (OSError, struct.error, ValueError, json.JSONDecodeError) as exc:
             return _status("probe_error", error=str(exc))
         finally:

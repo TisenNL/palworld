@@ -44,7 +44,7 @@ test('navigates across the main tools', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Breeding tools' })).toBeVisible()
 
   await page.getByRole('link', { name: 'Eggs' }).click()
-  await expect(page.getByRole('heading', { name: 'Nearby Eggs' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Eggs' })).toBeVisible()
 })
 
 test('centers typed coordinates and keeps the dark theme', async ({ page }) => {

@@ -57,7 +57,7 @@ Open **http://127.0.0.1:5173** in your browser. Vite provides hot reload and pro
 | Map opens with marker filters hidden | ✅ |
 | Collected effigies hidden from the map by default, read from the local save | ✅ |
 | Undiscovered Palpagos fast travel and watchtowers stay visible and dimmed | ✅ |
-| Nearby loaded eggs with the Pal inside, filters, and 3D arrow | ✅ |
+| Remembered eggs with the Pal inside, kept until pickup, filters, and 3D arrow | ✅ |
 | OCR coordinates (requires local helper) | ✅ |
 | HUD marker in-game (requires local helper) | ✅ |
 | 3D direction arrow in-game (requires local helper and a validated Palworld build) | ✅ |

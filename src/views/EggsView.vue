@@ -3,24 +3,18 @@ import { useToast } from 'primevue/usetoast'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { filterLiveEggs, liveEggTrackLabel, liveEggTypes } from '@/domain/liveEggs'
-import { api } from '@/services/api'
 import { useServerHudStore } from '@/stores/serverHud'
-import type { LiveEgg, LiveEggsState } from '@/types/server'
+import type { LiveEgg } from '@/types/server'
 
 const FILTER_KEY = 'palworld:eggs:filters'
-const POLL_MS = 1_500
 
 const server = useServerHudStore()
 const toast = useToast()
-const state = ref<LiveEggsState | null>(null)
-const loading = ref(false)
 const query = ref('')
 const eggId = ref('')
 const alphaOnly = ref(false)
 const trackNearest = ref(false)
 const trackedId = ref('')
-let timer: number | undefined
-let stopped = false
 let tracking = false
 
 function loadFilters(): void {
@@ -58,6 +52,7 @@ function saveFilters(): void {
   }
 }
 
+const state = computed(() => server.liveEggs)
 const eggs = computed(() => state.value?.eggs ?? [])
 const visible = computed(() =>
   filterLiveEggs(eggs.value, {
@@ -66,34 +61,21 @@ const visible = computed(() =>
     alphaOnly: alphaOnly.value,
   }),
 )
+const nearbyCount = computed(() => eggs.value.filter((egg) => egg.loaded).length)
 const eggTypes = computed(() => liveEggTypes(eggs.value))
 const statusText = computed(() => {
   if (!server.online) return 'Start the local helper to read nearby eggs.'
   if (!state.value)
-    return loading.value ? 'Reading nearby eggs…' : 'Waiting for the first egg reading.'
+    return server.liveEggsLoading ? 'Reading nearby eggs…' : 'Waiting for the first egg reading.'
   if (state.value.status === 'ready') {
-    return `${visible.value.length} of ${eggs.value.length} loaded eggs`
+    return `${visible.value.length} of ${eggs.value.length} remembered eggs · ${nearbyCount.value} nearby`
   }
   return state.value.error || 'Nearby eggs are unavailable.'
 })
 
-async function refresh(): Promise<void> {
-  if (stopped || loading.value) return
-  loading.value = true
-  try {
-    state.value = await api.getLiveEggsState()
-  } catch (cause) {
-    state.value = {
-      ok: false,
-      status: 'probe_error',
-      eggs: [],
-      updatedAt: '',
-      error: cause instanceof Error ? cause.message : 'Could not read nearby eggs',
-    }
-  } finally {
-    loading.value = false
-    if (!stopped) timer = window.setTimeout(() => void refresh(), POLL_MS)
-  }
+function eggStatusLabel(egg: LiveEgg): string {
+  const rarity = egg.alpha ? 'Alpha' : 'Common'
+  return egg.loaded ? `${rarity} · Nearby` : `${rarity} · Remembered`
 }
 
 async function trackEgg(egg: LiveEgg): Promise<void> {
@@ -166,8 +148,8 @@ async function syncTracking(): Promise<void> {
     }
     toast.add({
       severity: 'info',
-      summary: 'Egg no longer loaded',
-      detail: 'The direction arrow stopped because that egg left the loaded area.',
+      summary: 'Egg collected',
+      detail: 'The direction arrow stopped because that egg is no longer in the world.',
       life: 3500,
     })
   }
@@ -187,12 +169,10 @@ watch(visible, () => {
 onMounted(() => {
   void server.refreshHealth()
   void server.pollDirectionArrow()
-  void refresh()
+  server.startLiveEggPolling()
 })
 
 onBeforeUnmount(() => {
-  stopped = true
-  window.clearTimeout(timer)
   server.stopDirectionArrowPolling()
 })
 </script>
@@ -202,10 +182,10 @@ onBeforeUnmount(() => {
     <div class="view-page eggs-page">
       <header class="eggs-header">
         <div>
-          <h1 class="view-title">Nearby Eggs</h1>
+          <h1 class="view-title">Eggs</h1>
           <p class="view-subtitle">
-            Loaded world eggs and the Pal inside each one. Choose which egg the direction arrow
-            follows.
+            Eggs stay listed after you walk away, with the Pal inside each one, until you pick them
+            up. Choose which egg the direction arrow follows.
           </p>
           <p class="eggs-status">{{ statusText }}</p>
         </div>
@@ -236,10 +216,10 @@ onBeforeUnmount(() => {
       </header>
 
       <p v-if="state?.status === 'ready' && visible.length === 0" class="eggs-empty">
-        No loaded eggs match the current filters.
+        No remembered eggs match the current filters.
       </p>
 
-      <div v-else class="eggs-table" role="table" aria-label="Nearby eggs">
+      <div v-else class="eggs-table" role="table" aria-label="Remembered eggs">
         <div class="eggs-row eggs-row--head" role="row">
           <span>Egg</span>
           <span>Contains</span>
@@ -250,12 +230,12 @@ onBeforeUnmount(() => {
           v-for="egg in visible"
           :key="egg.id"
           class="eggs-row"
-          :class="{ tracked: trackedId === egg.id }"
+          :class="{ tracked: trackedId === egg.id, remembered: !egg.loaded }"
           role="row"
         >
           <span>
             <strong>{{ egg.eggName }}</strong>
-            <small>{{ egg.alpha ? 'Alpha' : 'Common' }}</small>
+            <small>{{ eggStatusLabel(egg) }}</small>
           </span>
           <span>{{ egg.palName }}</span>
           <span>{{ egg.distanceMeters.toFixed(1) }} m</span>
@@ -351,6 +331,10 @@ onBeforeUnmount(() => {
 
 .eggs-row.tracked {
   background: rgba(96, 165, 250, 0.12);
+}
+
+.eggs-row.remembered {
+  opacity: 0.92;
 }
 
 .eggs-row button {

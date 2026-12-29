@@ -154,6 +154,7 @@ export const liveEggSchema = z.object({
   gameY: z.number().finite(),
   gameZ: z.number().finite(),
   mapZone: z.enum(['palpagos', 'world-tree']).nullable(),
+  loaded: z.boolean().default(true),
 })
 
 export const liveEggsStateSchema = z.object({

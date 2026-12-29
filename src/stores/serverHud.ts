@@ -19,6 +19,7 @@ import type {
   DirectionTarget,
   GameMarkerState,
   HealthState,
+  LiveEggsState,
   MouseLoopState,
   PlayerPositionState,
 } from '@/types/server'
@@ -82,6 +83,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
   const collectedEffigies = ref<CollectedEffigiesState | null>(null)
   const collectedLists = ref<CollectedListsState | null>(null)
   const dungeonPortals = ref<DungeonPortalsState | null>(null)
+  const liveEggs = ref<LiveEggsState | null>(null)
+  const liveEggsLoading = ref(false)
   const arrowStopOnArrival = ref(loadArrowStopOnArrival())
   const error = ref('')
   let timer: number | undefined
@@ -96,6 +99,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
   let listPolling = false
   let dungeonTimer: number | undefined
   let dungeonPolling = false
+  let liveEggTimer: number | undefined
+  let liveEggPolling = false
   let pollingGameMarker = false
   let pollingMouseLoop = false
   let pollingPlayerPosition = false
@@ -135,11 +140,13 @@ export const useServerHudStore = defineStore('serverHud', () => {
     if (timer) return
     void refreshHealth()
     timer = window.setInterval(() => void refreshHealth(), 3_000)
+    startLiveEggPolling()
   }
 
   function stopMonitoring(): void {
     window.clearInterval(timer)
     timer = undefined
+    stopLiveEggPolling()
   }
 
   function stopGameMarkerPolling(): void {
@@ -350,6 +357,39 @@ export const useServerHudStore = defineStore('serverHud', () => {
     dungeonPolling = false
     window.clearTimeout(dungeonTimer)
     dungeonTimer = undefined
+  }
+
+  async function pollLiveEggs(): Promise<void> {
+    if (!liveEggPolling || liveEggsLoading.value) return
+    liveEggsLoading.value = true
+    try {
+      liveEggs.value = await api.getLiveEggsState()
+    } catch (cause) {
+      liveEggs.value = {
+        ok: false,
+        status: 'probe_error',
+        eggs: liveEggs.value?.eggs ?? [],
+        updatedAt: '',
+        error: cause instanceof Error ? cause.message : 'Could not read nearby eggs',
+      }
+    } finally {
+      liveEggsLoading.value = false
+      if (liveEggPolling) {
+        liveEggTimer = window.setTimeout(() => void pollLiveEggs(), 1_500)
+      }
+    }
+  }
+
+  function startLiveEggPolling(): void {
+    if (liveEggPolling) return
+    liveEggPolling = true
+    void pollLiveEggs()
+  }
+
+  function stopLiveEggPolling(): void {
+    liveEggPolling = false
+    window.clearTimeout(liveEggTimer)
+    liveEggTimer = undefined
   }
 
   async function pollGameMarker(): Promise<void> {
@@ -621,6 +661,7 @@ export const useServerHudStore = defineStore('serverHud', () => {
     stopCollectedEffigyPolling()
     stopCollectedListPolling()
     stopDungeonPortalPolling()
+    stopLiveEggPolling()
   })
 
   return {
@@ -639,6 +680,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
     collectedEffigies,
     collectedLists,
     dungeonPortals,
+    liveEggs,
+    liveEggsLoading,
     error,
     batchQueue,
     batchRunning,
@@ -673,6 +716,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
     stopCollectedListPolling,
     startDungeonPortalPolling,
     stopDungeonPortalPolling,
+    startLiveEggPolling,
+    stopLiveEggPolling,
     waitForGameMarkerDone,
     runSingleMark,
     enqueueBatch,

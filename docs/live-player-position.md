@@ -80,7 +80,11 @@ mapa) e cresce em sentido horário, para +Y (leste).
 ## Ovos carregados
 
 [server/live_eggs.py](../server/live_eggs.py) usa a mesma sessão read-only e a mesma build validada.
-`GET /live-eggs/state` lista só os ovos selvagens que o jogo já carregou perto do jogador.
+`GET /live-eggs/state` lê os ovos selvagens carregados perto do jogador e guarda cada ovo visto
+em `.cache/live-eggs.json`. O Pal e a posição ficam no cache até o ovo ser pego ou outro ovo
+ocupar o mesmo ninho. Sair da área carregada não apaga o ovo, então a seta ainda consegue
+navegar até ele. A coleta é confirmada quando o jogador está perto do ninho e o ovo não está
+mais carregado.
 
 Cadeia, nesta build:
 

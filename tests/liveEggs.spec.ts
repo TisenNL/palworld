@@ -14,6 +14,7 @@ function egg(
     gameY: 0,
     gameZ: 0,
     mapZone: 'palpagos',
+    loaded: true,
     ...partial,
   }
 }
