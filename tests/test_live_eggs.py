@@ -41,6 +41,16 @@ class LiveEggLabelsTest(unittest.TestCase):
         self.assertEqual("Scorching Egg", egg_label("PalEgg_Fire_01"))
         self.assertEqual("Large Frozen Egg", egg_label("PalEgg_Ice_03"))
         self.assertEqual("Huge Rocky Egg", egg_label("PalEgg_Earth_05"))
+        self.assertEqual("Frozen Egg", egg_label("PalEgg_Ice_02"))
+        self.assertEqual("Common Egg", egg_label("PalEgg_Normal_02"))
+        self.assertEqual("Large Dark Egg", egg_label("PalEgg_Dark_04"))
+        self.assertEqual("Large Common Egg", egg_label("PalEgg_Normal_04"))
+        self.assertEqual("Ominous Egg", egg_label("PalEgg_WorldTree_01"))
+        self.assertEqual("Large Ominous Egg", egg_label("PalEgg_WorldTree_04"))
+        self.assertEqual("Huge Mutated Egg", egg_label("PalEgg_MutationPal_05"))
+        self.assertEqual("Huge Mutated Egg", egg_label("PalEgg_MutationPal"))
+        self.assertEqual("Radiant Mutated Egg", egg_label("PalEgg_SpecialMutationPal_02"))
+        self.assertEqual("Astralym Egg", egg_label("PalEgg_WorldTreeDragon_01"))
 
     def test_marks_boss_character_ids_as_alpha(self):
         self.assertEqual(("Boar", True), split_pal_id("BOSS_Boar"))
@@ -50,6 +60,14 @@ class LiveEggLabelsTest(unittest.TestCase):
         self.assertEqual("Foxparks Cryst Alpha", name)
         self.assertTrue(alpha)
         self.assertEqual(("LavaGirl", "Flambelle", False), pal_label("LavaGirl"))
+
+    def test_maps_game_character_ids_that_differ_only_by_case(self):
+        self.assertEqual(("WereWolf_Ice", "Loupmoon Cryst", False), pal_label("WereWolf_Ice"))
+        self.assertEqual(("GhostAnglerFish", "Ghangler", False), pal_label("GhostAnglerFish"))
+        pal_id, name, alpha = pal_label("BOSS_WereWolf_Ice")
+        self.assertEqual("WereWolf_Ice", pal_id)
+        self.assertEqual("Loupmoon Cryst Alpha", name)
+        self.assertTrue(alpha)
 
 
 class RememberedEggsTest(unittest.TestCase):
@@ -89,6 +107,28 @@ class RememberedEggsTest(unittest.TestCase):
         live = [_egg("nest-a")]
         merged = merge_remembered_eggs(cached, live, (0.0, 0.0, 0.0))
         self.assertEqual("Flambelle", merged["nest-a"]["palName"])
+
+    def test_relabels_remembered_internal_pal_ids(self):
+        cached = {
+            "nest-a": _egg("nest-a", pal_id="WereWolf_Ice", pal_name="WereWolf_Ice"),
+        }
+        merged = merge_remembered_eggs(cached, [], (0.0, 0.0, 0.0))
+        presented = present_remembered_eggs(merged, [], (0.0, 0.0, 0.0))
+
+        self.assertEqual("Loupmoon Cryst", merged["nest-a"]["palName"])
+        self.assertEqual("Loupmoon Cryst", presented[0]["palName"])
+
+    def test_relabels_remembered_internal_egg_ids(self):
+        cached = {
+            "nest-a": _egg("nest-a"),
+        }
+        cached["nest-a"]["eggId"] = "PalEgg_Ice_02"
+        cached["nest-a"]["eggName"] = "PalEgg_Ice_02"
+        merged = merge_remembered_eggs(cached, [], (0.0, 0.0, 0.0))
+        presented = present_remembered_eggs(merged, [], (0.0, 0.0, 0.0))
+
+        self.assertEqual("Frozen Egg", merged["nest-a"]["eggName"])
+        self.assertEqual("Frozen Egg", presented[0]["eggName"])
 
 
 if __name__ == "__main__":

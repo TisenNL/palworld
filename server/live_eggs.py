@@ -87,11 +87,17 @@ EGG_ELEMENTS = {
     "Dark": "Dark",
     "Dragon": "Dragon",
     "Water": "Damp",
-    "WorldTree": "World Tree",
+    "WorldTree": "Ominous",
+    "MutationPal": "Mutated",
+    "SpecialMutationPal": "Radiant Mutated",
+    "WorldTreeDragon": "Astralym",
 }
+# 01/02, 03/04 and 05 share the same size name; the extra ids only change rarity.
 EGG_SIZES = {
     "01": "",
+    "02": "",
     "03": "Large",
+    "04": "Large",
     "05": "Huge",
 }
 
@@ -103,6 +109,8 @@ _CACHE_LOADED = False
 
 
 def egg_label(egg_id: str) -> str:
+    if egg_id == "PalEgg_MutationPal":
+        return "Huge Mutated Egg"
     parts = egg_id.split("_")
     if len(parts) != 3 or parts[0] != "PalEgg":
         return egg_id or "Egg"
@@ -110,8 +118,8 @@ def egg_label(egg_id: str) -> str:
     size = EGG_SIZES.get(parts[2])
     if size is None:
         return egg_id
-    if element == "Common":
-        return f"{size} Common Egg".strip()
+    if element in ("Common", "Astralym"):
+        return f"{size} {element} Egg".strip()
     if size:
         return f"{size} {element} Egg"
     return f"{element} Egg"
@@ -127,8 +135,9 @@ def _pal_names() -> dict[str, str]:
     global _PAL_NAMES
     if _PAL_NAMES is None:
         payload = json.loads(BREED_PATH.read_text(encoding="utf-8"))
+        # Game CharacterIDs and PalDB codes can differ only by letter case.
         _PAL_NAMES = {
-            str(row["code"]): str(row["name"])
+            str(row["code"]).lower(): str(row["name"])
             for row in payload.get("pals", [])
             if row.get("code") and row.get("name")
         }
@@ -137,8 +146,18 @@ def _pal_names() -> dict[str, str]:
 
 def pal_label(character_id: str) -> tuple[str, str, bool]:
     pal_id, alpha = split_pal_id(character_id)
-    name = _pal_names().get(pal_id, pal_id)
+    name = _pal_names().get(pal_id.lower(), pal_id)
     return pal_id, f"{name} Alpha" if alpha else name, alpha
+
+
+def _with_official_pal_name(egg: dict) -> dict:
+    pal_id = str(egg.get("palId") or "")
+    if not pal_id:
+        return egg
+    _, pal_name, labeled_alpha = pal_label(("BOSS_" if egg.get("alpha") else "") + pal_id)
+    egg["palName"] = pal_name
+    egg["alpha"] = bool(egg.get("alpha")) or labeled_alpha
+    return egg
 
 
 def _status(status: str, *, error: str = "", eggs: Optional[list] = None) -> dict:
@@ -356,8 +375,16 @@ def _known_pal(egg: dict) -> bool:
     return bool(egg.get("palId")) and egg.get("palName") not in ("", "Unknown")
 
 
+def _with_official_egg_name(egg: dict) -> dict:
+    egg_id = str(egg.get("eggId") or "")
+    if egg_id:
+        egg["eggName"] = egg_label(egg_id)
+    return egg
+
+
 def _cache_record(egg: dict) -> dict:
-    return {field: egg[field] for field in CACHE_EGG_FIELDS}
+    record = {field: egg[field] for field in CACHE_EGG_FIELDS}
+    return _with_official_egg_name(_with_official_pal_name(record))
 
 
 def _with_live_fields(
@@ -391,8 +418,7 @@ def merge_remembered_eggs(
             record["alpha"] = previous["alpha"]
             if previous.get("eggId") and not record["eggId"]:
                 record["eggId"] = previous["eggId"]
-                record["eggName"] = previous["eggName"]
-        merged[live["id"]] = record
+        merged[live["id"]] = _cache_record(record)
 
     live_ids = {egg["id"] for egg in live_eggs}
     for egg_id, remembered in cached.items():
