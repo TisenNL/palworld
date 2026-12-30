@@ -14,6 +14,7 @@ from server.save_progress import (
     read_collected_effigies,
     read_dungeon_progress,
     read_list_progress,
+    read_positive_int_map,
     read_true_bool_map,
 )
 
@@ -34,6 +35,22 @@ def _lists_gvas(maps: dict[str, list[tuple[str, bool]]]) -> bytes:
     for name, entries in maps.items():
         body += FLAG_NAME_BLOCK(entries, name)
     return bytes(body)
+
+
+def INT_MAP_BLOCK(entries: list[tuple[str, int]], name: str) -> bytes:
+    payload = name.encode("ascii") + b"\x00"
+    block = bytearray(struct.pack("<i", len(payload)) + payload)
+    block += _fstring("MapProperty")
+    block += struct.pack("<Q", 0)
+    block += _fstring("NameProperty")
+    block += _fstring("IntProperty")
+    block += b"\x00"
+    block += struct.pack("<i", 0)
+    block += struct.pack("<i", len(entries))
+    for key, value in entries:
+        block += _fstring(key)
+        block += struct.pack("<i", value)
+    return bytes(block)
 
 
 def FLAG_NAME_BLOCK(entries: list[tuple[str, bool]], name: str = "RelicObtainForInstanceFlag") -> bytes:
@@ -213,6 +230,20 @@ class SaveProgressTest(unittest.TestCase):
         )
         self.assertEqual([], state["checks"]["dungeons"])
         self.assertEqual(7, state["matched"])
+
+    def test_marks_eye_of_cthulhu_from_capture_count(self):
+        gvas = _lists_gvas({
+            "RelicObtainForInstanceFlag": [("A" * 32, False)],
+            "NormalBossDefeatFlag": [("1_10_plain_F_Boss_FairyDragon", True)],
+        }) + INT_MAP_BLOCK([("YakushimaBoss001", 1), ("YakushimaBoss001_Small", 3)], "PalCaptureCount")
+        self.assertEqual(["YakushimaBoss001", "YakushimaBoss001_Small"], read_positive_int_map(gvas, "PalCaptureCount"))
+        with tempfile.TemporaryDirectory() as folder:
+            player = Path(folder) / "1" / "world" / "Players"
+            player.mkdir(parents=True)
+            (player / "0001.sav").write_bytes(_plz(gvas))
+            state = read_list_progress(Path(folder))
+        self.assertEqual("ready", state["status"])
+        self.assertEqual(["chillet-11", "eye-of-cthulhu-45"], state["checks"]["alphas"])
 
     def test_reads_relaxaurus_guids_from_the_typed_effigy_record(self):
         from server.save_progress import _load_list_catalog

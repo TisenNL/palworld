@@ -244,6 +244,50 @@ def read_true_bool_map(gvas: bytes, name: str) -> list[str]:
     return found
 
 
+def read_positive_int_map(gvas: bytes, name: str) -> list[str]:
+    """Return keys of a NameProperty -> IntProperty map whose value is greater than 0."""
+    needle = name.encode("ascii") + b"\x00"
+    at = gvas.find(needle)
+    if at < 4:
+        return []
+    declared = struct.unpack_from("<i", gvas, at - 4)[0]
+    if declared != len(needle):
+        return []
+    cursor = at + len(needle)
+    kind, cursor = _read_fstring(gvas, cursor)
+    if kind != "MapProperty":
+        raise ValueError(f"{name} is not a map")
+    if cursor + 8 > len(gvas):
+        raise ValueError(f"{name} is truncated")
+    cursor += 8
+    key_ty, cursor = _read_fstring(gvas, cursor)
+    val_ty, cursor = _read_fstring(gvas, cursor)
+    if key_ty != "NameProperty" or val_ty != "IntProperty":
+        raise ValueError(f"{name} is not a name-to-int map")
+    if cursor >= len(gvas):
+        raise ValueError(f"{name} is truncated")
+    has_guid = gvas[cursor]
+    cursor += 1
+    if has_guid:
+        cursor += 16
+    cursor += 4
+    if cursor + 4 > len(gvas):
+        raise ValueError(f"{name} is truncated")
+    count = struct.unpack_from("<i", gvas, cursor)[0]
+    cursor += 4
+    if count < 0 or count > 20_000:
+        raise ValueError(f"{name} is not readable")
+    found: list[str] = []
+    for _ in range(count):
+        key, cursor = _read_fstring(gvas, cursor)
+        if cursor + 4 > len(gvas):
+            raise ValueError(f"{name} is truncated")
+        if struct.unpack_from("<i", gvas, cursor)[0] > 0:
+            found.append(key)
+        cursor += 4
+    return found
+
+
 def _read_fstring(data: bytes, cursor: int) -> tuple[str, int]:
     length = struct.unpack_from("<i", data, cursor)[0]
     cursor += 4
@@ -380,6 +424,11 @@ def read_list_progress(save_root: Optional[Path] = None) -> dict:
                 if item_id and item_id not in seen[category]:
                     seen[category].add(item_id)
                     checks[category].append(item_id)
+        # Eye of Cthulhu never writes NormalBossDefeatFlag; a capture is the save record.
+        if "YakushimaBoss001" in read_positive_int_map(gvas, "PalCaptureCount"):
+            if "eye-of-cthulhu-45" not in seen["alphas"]:
+                seen["alphas"].add("eye-of-cthulhu-45")
+                checks["alphas"].append("eye-of-cthulhu-45")
         for category in LIST_CATEGORIES:
             checks[category].sort()
         return {
