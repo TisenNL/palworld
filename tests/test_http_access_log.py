@@ -35,6 +35,7 @@ class QuietAccessLogTest(unittest.TestCase):
             "/player-position/state",
             "/player-position/state?verbose=1",
             "/live-eggs/state",
+            "/live-tracking/state",
             "/save-progress/effigies",
             "/save-progress/lists",
             "/save-progress/dungeons",

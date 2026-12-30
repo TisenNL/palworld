@@ -15,10 +15,11 @@ export const router = createRouter({
       component: () => import('@/views/MapView.vue'),
     },
     {
-      path: '/eggs',
-      name: 'eggs',
-      component: () => import('@/views/EggsView.vue'),
+      path: '/live-tracking',
+      name: 'live-tracking',
+      component: () => import('@/views/LiveTrackingView.vue'),
     },
+    { path: '/eggs', redirect: { path: '/live-tracking', query: { tab: 'eggs' } } },
     {
       path: '/cakes',
       name: 'cakes',

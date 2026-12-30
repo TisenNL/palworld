@@ -36,6 +36,7 @@ from .marker_timing import (
     record_ocr_meta,
 )
 from .live_eggs import read_live_eggs
+from .live_tracking import read_live_tracking
 from .player_position import read_palworld_position
 from .save_progress import read_collected_effigies, read_dungeon_progress, read_list_progress
 
@@ -1141,6 +1142,7 @@ _QUIET_EXACT_PATHS = frozenset(
     {
         "/player-position/state",
         "/live-eggs/state",
+        "/live-tracking/state",
         "/save-progress/effigies",
         "/save-progress/lists",
         "/save-progress/dungeons",
@@ -1278,6 +1280,29 @@ class Handler(BaseHTTPRequestHandler):
         if not self._request_allowed():
             return
         parsed = urlparse(self.path)
+        if parsed.path == "/live-tracking/state":
+            try:
+                self._json(200, read_live_tracking())
+            except OSError as exc:
+                self._json(
+                    500,
+                    {
+                        "ok": False,
+                        "status": "probe_error",
+                        "pals": [],
+                        "fishable": [],
+                        "mineables": [],
+                        "gatherables": [],
+                        "effigies": [],
+                        "loot": [],
+                        "treasures": [],
+                        "other": [],
+                        "updatedAt": "",
+                        "error": str(exc),
+                    },
+                )
+            return
+
         if parsed.path == "/live-eggs/state":
             try:
                 self._json(200, read_live_eggs())

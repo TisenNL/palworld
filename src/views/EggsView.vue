@@ -14,6 +14,7 @@ import { useChecklistStore } from '@/stores/checklist'
 import { useServerHudStore } from '@/stores/serverHud'
 import type { LiveEgg } from '@/types/server'
 
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const FILTER_KEY = 'palworld:eggs:filters'
 
 const server = useServerHudStore()
@@ -194,12 +195,12 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  server.stopDirectionArrowPolling()
+  if (!props.embedded) server.stopDirectionArrowPolling()
 })
 </script>
 
 <template>
-  <div class="content-pane">
+  <div :class="props.embedded ? undefined : 'content-pane'">
     <div class="view-page eggs-page">
       <header class="eggs-header">
         <div>

@@ -8,7 +8,7 @@ Por área:
 - Breeding / dados: `tests/breeding.spec.ts` `tests/domain.spec.ts`
 - Mapa / marcadores: `tests/opggSelection.spec.ts` `tests/markerNames.spec.ts`
 - Save / listas / dungeons: `tests.test_save_progress`
-- Posição / ovos / seta: `tests.test_player_position` `tests.test_live_eggs` `tests.test_direction_arrow`
+- Posição / ovos / seta: `tests.test_player_position` `tests.test_live_eggs` `tests.test_live_tracking` `tests.test_direction_arrow`
 - Helper HTTP: `tests.test_http_access_log` `tests.test_progress_persistence`
 
 Testes importam `public/data.json`, `breed.json`, `wt-data.json` e `map_icons.json`. `markerNames.spec.ts` importa os JSON grandes de marcador, que o `.cursorignore` bloqueia; para um recorte, use o terminal.

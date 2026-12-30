@@ -106,6 +106,10 @@ Cadeia, nesta build:
 
 O prefixo `BOSS_` marca Alpha. O `SaveParameter` do ovo no chão fica vazio. A pool de FName fica no RVA `0x90F4650` e precisa continuar resolvendo `None` no índice 0. Update do jogo exige revalidar estes offsets junto com o hash.
 
+## Live tracking
+
+[server/live_tracking.py](../server/live_tracking.py) percorre os mesmos atores carregados e expõe `GET /live-tracking/state`. Pals selvagens usam `CharacterParameterComponent` em `+0x638` e `SaveParameter` em `IndividualParameter+0x3E0`. Sombras de pesca usam `CharacterSaveParameter` em `+0x2B0`; o nome da blueprint é só a malha da sombra. Sem escrita de memória.
+
 ## Seta 3D no jogo
 
 [server/direction_arrow.py](../server/direction_arrow.py) desenha uma janela transparente própria, sempre

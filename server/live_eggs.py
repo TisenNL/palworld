@@ -126,7 +126,7 @@ def egg_label(egg_id: str) -> str:
 
 
 def split_pal_id(character_id: str) -> tuple[str, bool]:
-    if character_id.startswith("BOSS_"):
+    if character_id[:5].upper() == "BOSS_":
         return character_id[5:], True
     return character_id, False
 

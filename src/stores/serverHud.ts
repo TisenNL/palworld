@@ -20,6 +20,7 @@ import type {
   GameMarkerState,
   HealthState,
   LiveEggsState,
+  LiveTrackingState,
   MouseLoopState,
   PlayerPositionState,
 } from '@/types/server'
@@ -85,6 +86,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
   const dungeonPortals = ref<DungeonPortalsState | null>(null)
   const liveEggs = ref<LiveEggsState | null>(null)
   const liveEggsLoading = ref(false)
+  const liveTracking = ref<LiveTrackingState | null>(null)
+  const liveTrackingLoading = ref(false)
   const arrowStopOnArrival = ref(loadArrowStopOnArrival())
   const error = ref('')
   let timer: number | undefined
@@ -101,6 +104,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
   let dungeonPolling = false
   let liveEggTimer: number | undefined
   let liveEggPolling = false
+  let liveTrackingTimer: number | undefined
+  let liveTrackingPolling = false
   let pollingGameMarker = false
   let pollingMouseLoop = false
   let pollingPlayerPosition = false
@@ -390,6 +395,46 @@ export const useServerHudStore = defineStore('serverHud', () => {
     liveEggPolling = false
     window.clearTimeout(liveEggTimer)
     liveEggTimer = undefined
+  }
+
+  async function pollLiveTracking(): Promise<void> {
+    if (!liveTrackingPolling || liveTrackingLoading.value) return
+    liveTrackingLoading.value = true
+    try {
+      liveTracking.value = await api.getLiveTrackingState()
+    } catch (cause) {
+      liveTracking.value = {
+        ok: false,
+        status: 'probe_error',
+        pals: liveTracking.value?.pals ?? [],
+        fishable: liveTracking.value?.fishable ?? [],
+        mineables: liveTracking.value?.mineables ?? [],
+        gatherables: liveTracking.value?.gatherables ?? [],
+        effigies: liveTracking.value?.effigies ?? [],
+        loot: liveTracking.value?.loot ?? [],
+        treasures: liveTracking.value?.treasures ?? [],
+        other: liveTracking.value?.other ?? [],
+        updatedAt: '',
+        error: cause instanceof Error ? cause.message : 'Could not read live tracking',
+      }
+    } finally {
+      liveTrackingLoading.value = false
+      if (liveTrackingPolling) {
+        liveTrackingTimer = window.setTimeout(() => void pollLiveTracking(), 2_000)
+      }
+    }
+  }
+
+  function startLiveTrackingPolling(): void {
+    if (liveTrackingPolling) return
+    liveTrackingPolling = true
+    void pollLiveTracking()
+  }
+
+  function stopLiveTrackingPolling(): void {
+    liveTrackingPolling = false
+    window.clearTimeout(liveTrackingTimer)
+    liveTrackingTimer = undefined
   }
 
   async function pollGameMarker(): Promise<void> {
@@ -682,6 +727,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
     dungeonPortals,
     liveEggs,
     liveEggsLoading,
+    liveTracking,
+    liveTrackingLoading,
     error,
     batchQueue,
     batchRunning,
@@ -718,6 +765,8 @@ export const useServerHudStore = defineStore('serverHud', () => {
     stopDungeonPortalPolling,
     startLiveEggPolling,
     stopLiveEggPolling,
+    startLiveTrackingPolling,
+    stopLiveTrackingPolling,
     waitForGameMarkerDone,
     runSingleMark,
     enqueueBatch,

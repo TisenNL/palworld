@@ -11,14 +11,14 @@ const preferences = usePreferencesStore()
 const items = [
   { route: '/lists', label: 'Lists', icon: 'pi pi-list-check' },
   { route: '/map', label: 'Map', icon: 'pi pi-map' },
-  { route: '/eggs', label: 'Eggs', icon: 'pi pi-circle' },
+  { route: '/live-tracking', label: 'Live tracking', icon: 'pi pi-compass' },
   { route: '/cakes', label: 'Cakes', icon: 'pi pi-calculator' },
   { route: '/breeding', label: 'Breeding', icon: 'pi pi-sitemap' },
   { route: '/base-boost', label: 'Base Boost', icon: 'pi pi-star' },
   { route: '/item-crafter', label: 'Item Crafter', icon: 'pi pi-hammer' },
 ]
 
-const isActive = (path: string): boolean => route.path === path
+const isActive = (path: string): boolean => route.path === path || route.path.startsWith(`${path}/`)
 
 onMounted(() => document.documentElement.classList.add('app-dark'))
 

@@ -20,6 +20,7 @@ import {
   dungeonPortalsSchema,
   directionArrowStateSchema,
   liveEggsStateSchema,
+  liveTrackingStateSchema,
   gameMarkerStateSchema,
   healthSchema,
   mouseLoopStateSchema,
@@ -33,6 +34,7 @@ import {
   type DirectionArrowState,
   type DirectionTarget,
   type LiveEggsState,
+  type LiveTrackingState,
   type GameMarkerState,
   type HealthState,
   type MouseLoopState,
@@ -133,6 +135,10 @@ export const api = {
   getLiveEggsState: async (): Promise<LiveEggsState> => {
     const response = await request('/live-eggs/state', { cache: 'no-store' }, 20_000)
     return liveEggsStateSchema.parse(await response.json())
+  },
+  getLiveTrackingState: async (): Promise<LiveTrackingState> => {
+    const response = await request('/live-tracking/state', { cache: 'no-store' }, 20_000)
+    return liveTrackingStateSchema.parse(await response.json())
   },
   getCollectedEffigies: (): Promise<CollectedEffigiesState> =>
     json('/save-progress/effigies', collectedEffigiesSchema, { cache: 'no-store' }),

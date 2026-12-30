@@ -43,7 +43,9 @@ test('navigates across the main tools', async ({ page }) => {
   await page.getByRole('link', { name: 'Breeding' }).click()
   await expect(page.getByRole('heading', { name: 'Breeding tools' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Eggs' }).click()
+  await page.getByRole('link', { name: 'Live tracking' }).click()
+  await expect(page.getByRole('heading', { name: 'Live tracking' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Eggs' }).click()
   await expect(page.getByRole('heading', { name: 'Eggs' })).toBeVisible()
 })
 

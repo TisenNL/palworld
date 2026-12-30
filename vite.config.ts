@@ -15,6 +15,7 @@ const helperRoutes = [
   '/game-marker',
   '/player-position',
   '/live-eggs',
+  '/live-tracking',
   '/save-progress',
   '/direction-arrow',
   '/mouse-loop',
