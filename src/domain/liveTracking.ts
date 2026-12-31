@@ -1,5 +1,49 @@
 import type { LivePal, LiveTrackObject } from '@/types/server'
 
+const ITEM_ICON_BASE = 'https://cdn.paldb.cc/image/Others/InventoryItemIcon/Texture/'
+const ITEM_ICON_FILE: Record<string, string> = {
+  Money: 'T_itemicon_Material_Money',
+  DogCoin: 'T_itemicon_Material_DogCoin',
+  Pal_crystal_S: 'T_itemicon_Material_Pal_crystal_S',
+  Pal_crystal_L: 'T_itemicon_Material_Pal_crystal_L',
+  PalSphere: 'T_itemicon_PalSphere',
+  PalSphere_Mega: 'T_itemicon_PalSphere_Mega',
+  PalSphere_Giga: 'T_itemicon_PalSphere_Giga',
+  PalSphere_Tera: 'T_itemicon_PalSphere_Tera',
+  PalSphere_Master: 'T_itemicon_PalSphere_Master',
+  PalSphere_Legend: 'T_itemicon_PalSphere_Legend',
+  PalSphere_Ultimate: 'T_itemicon_PalSphere_Ultimate',
+  PalSphere_Exotic: 'T_itemicon_PalSphere_Exotic',
+  PalUpgradeStone: 'T_itemicon_PalUpgradeStone',
+  PalUpgradeStone2: 'T_itemicon_PalUpgradeStone2',
+  PalUpgradeStone3: 'T_itemicon_PalUpgradeStone3',
+  PalUpgradeStone4: 'T_itemicon_PalUpgradeStone4',
+  Arrow: 'T_itemicon_Ammo_Arrow',
+  MachineParts: 'T_itemicon_Material_MachineParts',
+  MachineParts2: 'T_itemicon_Material_MachineParts2',
+  Leather: 'T_itemicon_Material_Leather',
+  Wool: 'T_itemicon_Material_Wool',
+  Egg: 'T_itemicon_Food_Egg',
+  Pan: 'T_itemicon_Food_Pan',
+  Medicines: 'T_itemicon_Food_Medicines',
+  Herbs: 'T_itemicon_Food_Herbs',
+  LuxuryMedicines: 'T_itemicon_Food_LuxuryMedicines',
+  FishingBait: 'T_itemicon_Consume_FishingBait_1',
+  FishingBait_1: 'T_itemicon_Consume_FishingBait_1',
+  FishingBait_2: 'T_itemicon_Consume_FishingBait_2',
+  FishingBait_3: 'T_itemicon_Consume_FishingBait_3',
+  ExpBoost_01: 'T_itemicon_Consume_ExpBoost_01',
+  ExpBoost_02: 'T_itemicon_Consume_ExpBoost_02',
+  ExpBoost_03: 'T_itemicon_Consume_ExpBoost_03',
+  ExpBoost_04: 'T_itemicon_Consume_ExpBoost_04',
+  TreasureBoxKey01: 'T_itemicon_Consume_TreasureBoxKey01',
+  TreasureBoxKey02: 'T_itemicon_Consume_TreasureBoxKey02',
+  TreasureBoxKey03: 'T_itemicon_Consume_TreasureBoxKey03',
+  FragGrenade: 'T_itemicon_Weapon_FragGrenade',
+  ManganeseOre: 'T_itemicon_Material_ManganeseOre',
+  ManganeseIngot: 'T_itemicon_Material_ManganeseIngot',
+}
+
 export const LIVE_TRACKING_TABS = [
   { id: 'pals', label: 'Wild Pals' },
   { id: 'fishable', label: 'Fishable Pals' },
@@ -77,12 +121,28 @@ export function filterLiveObjects(items: LiveTrackObject[], query: string): Live
   const needle = query.trim().toLocaleLowerCase('en-US')
   if (!needle) return items
   return items.filter((item) =>
-    [item.name, item.palId, item.className].some((value) =>
-      value.toLocaleLowerCase('en-US').includes(needle),
+    [item.name, item.palId, item.className, ...item.contents.map((entry) => entry.name)].some(
+      (value) => value.toLocaleLowerCase('en-US').includes(needle),
     ),
   )
 }
 
 export function liveTrackLabel(item: { name: string; distanceMeters: number }): string {
   return `${item.name} · ${item.distanceMeters.toFixed(0)} m`
+}
+
+export function liveItemIconUrl(itemId: string): string {
+  if (!itemId) return ''
+  const file =
+    ITEM_ICON_FILE[itemId] ??
+    (itemId.startsWith('Blueprint_')
+      ? 'T_itemicon_Material_Blueprint'
+      : `T_itemicon_Material_${itemId}`)
+  return `${ITEM_ICON_BASE}${file}.webp`
+}
+
+export function liveTreasureMark(name: string): string {
+  if (name === 'Junk Pile') return 'J'
+  if (name === 'Salvage Site') return 'S'
+  return 'T'
 }

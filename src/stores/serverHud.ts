@@ -425,6 +425,23 @@ export const useServerHudStore = defineStore('serverHud', () => {
     }
   }
 
+  function forgetLiveTrackId(id: string): void {
+    const current = liveTracking.value
+    if (!current || !id) return
+    const keep = <T extends { id: string }>(rows: T[]): T[] => rows.filter((row) => row.id !== id)
+    liveTracking.value = {
+      ...current,
+      pals: keep(current.pals),
+      fishable: keep(current.fishable),
+      mineables: keep(current.mineables),
+      gatherables: keep(current.gatherables),
+      effigies: keep(current.effigies),
+      loot: keep(current.loot),
+      treasures: keep(current.treasures),
+      other: keep(current.other),
+    }
+  }
+
   function startLiveTrackingPolling(): void {
     if (liveTrackingPolling) return
     liveTrackingPolling = true
@@ -767,6 +784,7 @@ export const useServerHudStore = defineStore('serverHud', () => {
     stopLiveEggPolling,
     startLiveTrackingPolling,
     stopLiveTrackingPolling,
+    forgetLiveTrackId,
     waitForGameMarkerDone,
     runSingleMark,
     enqueueBatch,

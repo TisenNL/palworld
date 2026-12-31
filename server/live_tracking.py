@@ -10,7 +10,17 @@ from datetime import datetime
 from typing import Optional
 
 from .live_eggs import (
+    ACTOR_MAP_OBJECT_MODEL_OFFSET,
+    CONCRETE_MODULE_ARRAY_OFFSET,
+    ITEM_CONTAINER_SLOTS_OFFSET,
+    ITEM_CONTAINER_TARGET_OFFSET,
+    ITEM_SLOT_ITEM_ID_OFFSET,
     LEVEL_ACTORS_OFFSET,
+    MAP_OBJECT_CONCRETE_MODEL_OFFSET,
+    MODULE_ARRAY_ITEMS_OFFSET,
+    MODULE_REP_INFO_MODULE_OFFSET,
+    MODULE_REP_INFO_SIZE,
+    UOBJECT_OUTER_OFFSET,
     WORLD_LEVELS_OFFSET,
     _Memory,
     _actors,
@@ -26,11 +36,15 @@ from .player_position import (
     _process_module_base,
     _read_local_player_actor_address,
     _read_player_position_from_memory,
+    _valid_pointer,
 )
 
 # Build-specific offsets validated on Steam build 27405241.
 UOBJECT_INDEX_OFFSET = 0x0C
 PAL_PARAMETER_OFFSET = 0x638
+# APawn.Controller on Steam build 27405241. Base workers use BaseCamp AI and have no owner.
+ACTOR_CONTROLLER_OFFSET = 0x140
+WILD_CONTROLLER_CLASS = "BP_MonsterAIController_Wild_C"
 PAL_STATIC_PARAMETER_OFFSET = 0x640
 PARAMETER_INDIVIDUAL_OFFSET = 0x178
 PARAMETER_TRAINER_OFFSET = 0x328
@@ -53,6 +67,51 @@ SAVE_OWNER_OFFSET = 192
 SAVE_CHARACTER_ID_OFFSET = 0
 # PalFishShadow.CharacterSaveParameter on Steam build 27405241.
 FISH_SHADOW_SAVE_OFFSET = 0x2B0
+# PalItemSlot.StackCount on Steam build 27405241.
+ITEM_SLOT_STACK_OFFSET = 340
+TREASURE_MODULE_CLASS = "PalMapObjectItemContainerModule"
+TREASURE_CONTAINER_CLASS = "PalItemContainer"
+TREASURE_SLOT_CLASS = "PalItemSlot"
+ITEM_LABELS = {
+    "Money": "Gold Coin",
+    "DogCoin": "Dog Coin",
+    "Pal_crystal_S": "Paldium Fragment",
+    "Pal_crystal_L": "Paldium Chunk",
+    "PalSphere": "Pal Sphere",
+    "PalSphere_Mega": "Mega Sphere",
+    "PalSphere_Giga": "Giga Sphere",
+    "PalSphere_Tera": "Hyper Sphere",
+    "PalSphere_Master": "Ultra Sphere",
+    "PalSphere_Legend": "Legendary Sphere",
+    "PalSphere_Ultimate": "Ultimate Sphere",
+    "PalSphere_Exotic": "Exotic Sphere",
+    "Pan": "Bread",
+    "MachineParts": "Nail",
+    "MachineParts2": "Circuit Board",
+    "PalUpgradeStone": "Small Pal Soul",
+    "PalUpgradeStone2": "Medium Pal Soul",
+    "PalUpgradeStone3": "Large Pal Soul",
+    "PalUpgradeStone4": "Giant Pal Soul",
+    "FishingBait": "Simple Bait",
+    "FishingBait_1": "Simple Bait",
+    "FishingBait_2": "High Quality Bait",
+    "FishingBait_3": "Deluxe Bait",
+    "Medicines": "Medical Supplies",
+    "Herbs": "Low Grade Medical Supplies",
+    "LuxuryMedicines": "High Grade Medical Supplies",
+    "ExpBoost_01": "Training Manual (S)",
+    "ExpBoost_02": "Training Manual (M)",
+    "ExpBoost_03": "Training Manual (L)",
+    "ExpBoost_04": "Training Manual (XL)",
+    "TreasureBoxKey01": "Copper Key",
+    "TreasureBoxKey02": "Silver Key",
+    "TreasureBoxKey03": "Gold Key",
+    "FragGrenade": "Frag Grenade",
+    "Blueprint_FurHelmet": "Feathered Hair Band Schematic",
+    "Blueprint_FurArmorHeat": "Heat Resistant Pelt Armor Schematic",
+    "ManganeseOre": "Coralum Ore",
+    "ManganeseIngot": "Coralum Ingot",
+}
 WAZA_ENUM_INNER_OFFSET = 0x78
 WAZA_ENUM_OFFSET = 0x80
 ENUM_NAMES_OFFSET = 0x48
@@ -133,7 +192,15 @@ def classify_actor(class_name: str) -> Optional[str]:
         return "gatherables"
     if class_name.startswith("BP_LevelObject_Relic"):
         return "effigies"
-    if "TreasureBox" in class_name and "Visual" not in class_name and "Spawner" not in class_name:
+    if "FishingJunkSpot" in class_name:
+        # Spawn markers stay loaded while inactive; only the treasure-box actor is salvageable.
+        return "treasures" if "TreasureBox" in class_name else None
+    if (
+        "TreasureBox" in class_name
+        and "Visual" not in class_name
+        and "VisibleContent" not in class_name
+        and "Spawner" not in class_name
+    ):
         return "treasures"
     if class_name.startswith("BP_Item_"):
         return "loot"
@@ -157,7 +224,9 @@ def object_label(class_name: str, category: str) -> str:
             name = name[len(prefix) :]
             break
     if category == "treasures":
-        return "Treasure chest"
+        if "FishingJunkSpot" in class_name:
+            return "Salvage Site"
+        return "Junk Pile" if "Junk" in class_name else "Treasure Chest"
     label = humanize_token(name) or category
     if category == "mineables" and (not label or label[0].isdigit()):
         return "Ore node"
@@ -272,9 +341,16 @@ def _ensure_waza_names(memory: _Memory, individual: int) -> None:
         child = memory.pointer(child + 0x20)
 
 
+def is_wild_pal_controller(class_name: str) -> bool:
+    return class_name == WILD_CONTROLLER_CLASS
+
+
 def _read_pal(memory: _Memory, actor: int, class_name: str, player: tuple[float, float, float]) -> Optional[dict]:
     parameter = memory.pointer(actor + PAL_PARAMETER_OFFSET)
     if not parameter or memory.class_name(parameter) != "PalCharacterParameterComponent":
+        return None
+    controller = memory.pointer(actor + ACTOR_CONTROLLER_OFFSET)
+    if not controller or not is_wild_pal_controller(memory.class_name(controller) or ""):
         return None
     if memory.pointer(parameter + PARAMETER_TRAINER_OFFSET):
         return None
@@ -351,6 +427,54 @@ def _read_pal(memory: _Memory, actor: int, class_name: str, player: tuple[float,
     }
 
 
+def item_label(item_id: str) -> str:
+    return ITEM_LABELS.get(item_id) or humanize_token(item_id)
+
+
+def _treasure_contents(memory: _Memory, actor: int) -> list[dict]:
+    model = memory.pointer(actor + ACTOR_MAP_OBJECT_MODEL_OFFSET)
+    concrete = memory.pointer(model + MAP_OBJECT_CONCRETE_MODEL_OFFSET) if model else None
+    raw = (
+        memory.read(concrete + CONCRETE_MODULE_ARRAY_OFFSET + MODULE_ARRAY_ITEMS_OFFSET, 16)
+        if concrete
+        else None
+    )
+    if not raw:
+        return []
+    data, count, capacity = struct.unpack("<Qii", raw)
+    if not _valid_pointer(data) or not 0 < count <= capacity <= 16:
+        return []
+    contents: list[dict] = []
+    for index in range(count):
+        module = memory.pointer(data + index * MODULE_REP_INFO_SIZE + MODULE_REP_INFO_MODULE_OFFSET)
+        if (
+            not module
+            or memory.class_name(module) != TREASURE_MODULE_CLASS
+            or memory.pointer(module + UOBJECT_OUTER_OFFSET) != concrete
+        ):
+            continue
+        container = memory.pointer(module + ITEM_CONTAINER_TARGET_OFFSET)
+        if not container or memory.class_name(container) != TREASURE_CONTAINER_CLASS:
+            continue
+        slots = memory.read(container + ITEM_CONTAINER_SLOTS_OFFSET, 16)
+        if not slots:
+            continue
+        slot_data, slot_count, slot_capacity = struct.unpack("<Qii", slots)
+        if not _valid_pointer(slot_data) or not 0 < slot_count <= slot_capacity <= 64:
+            continue
+        for slot_index in range(slot_count):
+            slot = memory.pointer(slot_data + slot_index * 8)
+            if not slot or memory.class_name(slot) != TREASURE_SLOT_CLASS:
+                continue
+            item_id = memory.fname_at(slot + ITEM_SLOT_ITEM_ID_OFFSET) or ""
+            stack_raw = memory.read(slot + ITEM_SLOT_STACK_OFFSET, 4)
+            stack = struct.unpack("<i", stack_raw)[0] if stack_raw else 0
+            if not item_id or item_id == "None" or stack <= 0:
+                continue
+            contents.append({"id": item_id, "name": item_label(item_id), "count": stack})
+    return contents
+
+
 def _read_object(
     memory: _Memory,
     actor: int,
@@ -378,6 +502,7 @@ def _read_object(
         "name": name,
         "palId": pal_id,
         "alpha": alpha,
+        "contents": _treasure_contents(memory, actor) if category == "treasures" else [],
         "distanceMeters": round(math.dist(location, player) / 100, 1),
         "gameX": game_x,
         "gameY": game_y,
@@ -423,6 +548,51 @@ def _collect(memory: _Memory, world: int, player: tuple[float, float, float]) ->
         rows.sort(key=lambda row: row["distanceMeters"])
         found[key] = rows[:MAX_CATEGORY_ITEMS]
     return found
+
+
+def live_track_actor_present(actor_id: str, class_name: str = "") -> dict:
+    """Return whether a tracked actor id is still loaded, without a full rescan payload."""
+    if not actor_id:
+        return {"ok": False, "present": False, "error": "Missing actor id"}
+    session, failure = _open_game_session()
+    if session is None:
+        status = (failure or {}).get("status", "probe_error")
+        error = (failure or {}).get("error", "Live tracking is unavailable")
+        return {"ok": False, "present": False, "status": status, "error": error}
+    try:
+        executable = _process_image_path(session._kernel32, session._handle)
+        module_base = (
+            _process_module_base(session._kernel32, session.pid, executable)
+            if executable is not None
+            else None
+        )
+        if module_base is None:
+            return {"ok": False, "present": False, "error": "Could not locate the Palworld module"}
+        memory = _Memory(session, module_base)
+        world = memory.pointer(session.world_global)
+        if not world:
+            return {"ok": False, "present": False, "error": "World is unavailable"}
+        levels_raw = memory.read(world + WORLD_LEVELS_OFFSET, 16)
+        if not levels_raw:
+            return {"ok": True, "present": False, "error": ""}
+        levels_data, levels_count, levels_capacity = struct.unpack("<Qii", levels_raw)
+        if levels_data < 0x10000 or not 0 <= levels_count <= levels_capacity <= 4096:
+            return {"ok": True, "present": False, "error": ""}
+        for level_index in range(levels_count):
+            level = memory.pointer(levels_data + level_index * 8)
+            if not level:
+                continue
+            for actor in _actors(memory, level):
+                if _actor_id(memory, actor) != actor_id:
+                    continue
+                if class_name and (memory.class_name(actor) or "") != class_name:
+                    return {"ok": True, "present": False, "error": ""}
+                return {"ok": True, "present": True, "error": ""}
+        return {"ok": True, "present": False, "error": ""}
+    except (OSError, struct.error, ValueError) as exc:
+        return {"ok": False, "present": False, "error": str(exc)}
+    finally:
+        session.close()
 
 
 def read_live_tracking() -> dict:

@@ -10,10 +10,13 @@ import {
   filterLiveObjects,
   filterLivePals,
   isLiveTrackingTab,
+  liveItemIconUrl,
   liveTrackLabel,
+  liveTreasureMark,
   uniquePalOptions,
   type LiveTrackingTab,
 } from '@/domain/liveTracking'
+import { api } from '@/services/api'
 import { useChecklistStore } from '@/stores/checklist'
 import { useServerHudStore } from '@/stores/serverHud'
 import type { LivePal, LiveTrackObject } from '@/types/server'
@@ -35,9 +38,11 @@ const passive = ref('')
 const skill = ref('')
 const sort = ref<'distance' | 'level' | 'iv' | 'name'>('distance')
 const compact = ref(true)
-const trackAll = ref(false)
+const trackNearest = ref(false)
 const trackedId = ref('')
 let tracking = false
+let presentLoop = false
+let presentTimer: number | undefined
 
 const tab = computed<LiveTrackingTab>(() => {
   const value = String(route.query.tab ?? 'pals')
@@ -59,6 +64,8 @@ const visiblePals = computed(() =>
 const objects = computed(() => {
   if (tab.value === 'pals' || tab.value === 'eggs') return []
   return filterLiveObjects(state.value?.[tab.value] ?? [], query.value)
+    .slice()
+    .sort((left, right) => left.distanceMeters - right.distanceMeters)
 })
 const palIcons = computed(() => {
   const icons = new Map<string, string>()
@@ -89,7 +96,7 @@ function loadFilters(): void {
     passive.value = typeof parsed.passive === 'string' ? parsed.passive : ''
     skill.value = typeof parsed.skill === 'string' ? parsed.skill : ''
     compact.value = parsed.compact !== false
-    trackAll.value = parsed.trackAll === true
+    trackNearest.value = parsed.trackNearest === true || parsed.trackAll === true
   } catch (cause) {
     console.warn('Failed to read live tracking filters:', cause)
   }
@@ -106,7 +113,7 @@ function saveFilters(): void {
       passive: passive.value,
       skill: skill.value,
       compact: compact.value,
-      trackAll: trackAll.value,
+      trackNearest: trackNearest.value,
     }),
   )
 }
@@ -122,12 +129,15 @@ async function trackTarget(item: LivePal | LiveTrackObject): Promise<void> {
   }
   tracking = true
   try {
-    await server.startDirectionArrow({
-      gameX: item.gameX,
-      gameY: item.gameY,
-      gameZ: item.gameZ,
-      label: liveTrackLabel(item),
-    })
+    await server.startDirectionArrow(
+      {
+        gameX: item.gameX,
+        gameY: item.gameY,
+        gameZ: item.gameZ,
+        label: liveTrackLabel(item),
+      },
+      trackNearest.value ? false : undefined,
+    )
     trackedId.value = item.id
   } catch (cause) {
     toast.add({
@@ -143,16 +153,23 @@ async function trackTarget(item: LivePal | LiveTrackObject): Promise<void> {
 
 async function stopTracking(): Promise<void> {
   trackedId.value = ''
-  trackAll.value = false
+  trackNearest.value = false
   await server.stopDirectionArrow()
 }
 
 async function syncTracking(): Promise<void> {
   if (tracking || tab.value === 'eggs') return
   const rows = tab.value === 'pals' ? visiblePals.value : objects.value
-  if (trackAll.value) {
+  if (trackNearest.value) {
     const nearest = rows[0]
-    if (nearest && trackedId.value !== nearest.id) await trackTarget(nearest)
+    if (!nearest) {
+      if (trackedId.value) {
+        trackedId.value = ''
+        await server.stopDirectionArrow()
+      }
+      return
+    }
+    if (trackedId.value !== nearest.id || !server.directionArrow?.active) await trackTarget(nearest)
     return
   }
   if (trackedId.value && !rows.some((row) => row.id === trackedId.value)) trackedId.value = ''
@@ -164,13 +181,68 @@ function setTab(next: LiveTrackingTab): void {
 
 loadFilters()
 
-watch([query, element, minIv, maxIv, passive, skill, compact, trackAll], () => {
+watch([query, element, minIv, maxIv, passive, skill, compact, trackNearest], () => {
   saveFilters()
   void syncTracking()
 })
+function trackedClassName(): string {
+  const id = trackedId.value
+  if (!id || tab.value === 'pals' || tab.value === 'eggs') return ''
+  return (
+    objects.value.find((row) => row.id === id)?.className ??
+    (state.value?.[tab.value] ?? []).find((row) => row.id === id)?.className ??
+    ''
+  )
+}
+
+function stopPresentPolling(): void {
+  presentLoop = false
+  window.clearTimeout(presentTimer)
+  presentTimer = undefined
+}
+
+async function pollPresent(): Promise<void> {
+  if (!presentLoop || !trackNearest.value || !trackedId.value) return
+  const id = trackedId.value
+  try {
+    const result = await api.getLiveTrackingPresent(id, trackedClassName())
+    if (!presentLoop || trackedId.value !== id) return
+    if (result.ok && !result.present) {
+      server.forgetLiveTrackId(id)
+      await syncTracking()
+    }
+  } catch {
+    // Keep the current target until the next full reading.
+  }
+  if (presentLoop) presentTimer = window.setTimeout(() => void pollPresent(), 250)
+}
+
+function startPresentPolling(): void {
+  if (presentLoop) return
+  presentLoop = true
+  void pollPresent()
+}
+
 watch([visiblePals, objects, tab], () => {
   void syncTracking()
 })
+watch(trackNearest, (enabled, wasEnabled) => {
+  if (wasEnabled && !enabled) {
+    trackedId.value = ''
+    stopPresentPolling()
+    void server.stopDirectionArrow()
+  }
+})
+watch([trackNearest, trackedId, tab], () => {
+  if (trackNearest.value && trackedId.value && tab.value !== 'eggs') startPresentPolling()
+  else stopPresentPolling()
+})
+watch(
+  () => server.directionArrow?.active,
+  () => {
+    if (trackNearest.value) void syncTracking()
+  },
+)
 
 onMounted(() => {
   void checklist.ensureBreedData()
@@ -180,6 +252,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopPresentPolling()
   server.stopLiveTrackingPolling()
   server.stopDirectionArrowPolling()
 })
@@ -189,11 +262,8 @@ onBeforeUnmount(() => {
   <div class="content-pane">
     <div class="view-page live-page">
       <header class="live-header">
-        <div>
-          <h1 class="view-title">Live tracking</h1>
-          <p class="view-subtitle">Nearby loaded pals, resources and eggs from the running game.</p>
-          <p class="live-status">{{ statusText }}</p>
-        </div>
+        <h1 class="view-title">Live tracking</h1>
+        <p class="live-status">{{ statusText }}</p>
       </header>
 
       <div class="live-tabs" role="tablist" aria-label="Live tracking categories">
@@ -217,7 +287,11 @@ onBeforeUnmount(() => {
           <input
             v-model="query"
             type="search"
-            placeholder="Search pals, skills, or work suitability…"
+            :placeholder="
+              tab === 'treasures'
+                ? 'Search resources and treasures…'
+                : 'Search pals, skills, or work suitability…'
+            "
           />
           <template v-if="tab === 'pals'">
             <select v-model="element">
@@ -269,7 +343,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </template>
-          <label><input v-model="trackAll" type="checkbox" /> Track all</label>
+          <label><input v-model="trackNearest" type="checkbox" /> Track nearest</label>
           <button
             v-if="trackedId || server.directionArrow?.active"
             type="button"
@@ -279,7 +353,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div v-if="tab === 'pals'" class="live-pals" :class="{ compact }">
+        <div v-if="tab === 'pals' && compact" class="live-pals compact">
           <article
             v-for="pal in visiblePals"
             :key="pal.id"
@@ -293,9 +367,12 @@ onBeforeUnmount(() => {
                   >{{ pal.name }}
                   <span v-if="pal.gender">{{ pal.gender === 'female' ? '♀' : '♂' }}</span></strong
                 >
-                <small>Level {{ pal.level }} | {{ pal.distanceMeters.toFixed(0) }} m</small>
+                <small
+                  >Lv {{ pal.level }} · {{ pal.distanceMeters.toFixed(0) }} m · R{{ pal.rank }} · IV
+                  {{ pal.averageIv }}%</small
+                >
               </div>
-              <label
+              <label class="live-track"
                 ><input
                   type="checkbox"
                   :checked="trackedId === pal.id"
@@ -305,9 +382,9 @@ onBeforeUnmount(() => {
               >
             </header>
             <p class="live-ivs">
-              <span>♥ {{ pal.hpIv }}%</span>
-              <span>⚔ {{ pal.attackIv }}%</span>
-              <span>🛡 {{ pal.defenseIv }}%</span>
+              <span>HP {{ pal.hpIv }}</span>
+              <span>ATK {{ pal.attackIv }}</span>
+              <span>DEF {{ pal.defenseIv }}</span>
             </p>
             <p class="live-tags">
               <span v-for="item in pal.elements" :key="item">{{ item }}</span>
@@ -315,15 +392,112 @@ onBeforeUnmount(() => {
               <span v-if="pal.predator">Predator</span>
               <span v-for="item in pal.passives" :key="item.id">{{ item.name }}</span>
             </p>
-            <p class="live-rank">Rank {{ pal.rank }} Average IV {{ pal.averageIv }}%</p>
-            <details>
-              <summary>Pal details</summary>
-              <p v-for="item in pal.skills" :key="item.id">{{ item.name }}</p>
-            </details>
+            <p v-if="pal.skills.length" class="live-skills">
+              {{ pal.skills.map((item) => item.name).join(' · ') }}
+            </p>
           </article>
         </div>
 
-        <div v-else class="live-objects" :class="{ grid: tab === 'fishable' }">
+        <div
+          v-else-if="tab === 'pals'"
+          class="live-table"
+          role="table"
+          aria-label="Nearby wild pals"
+        >
+          <div class="live-row live-row--head" role="row">
+            <span>Pal</span>
+            <span>Lv</span>
+            <span>Dist</span>
+            <span>HP</span>
+            <span>ATK</span>
+            <span>DEF</span>
+            <span>IV</span>
+            <span>Traits</span>
+            <span>Skills</span>
+            <span></span>
+          </div>
+          <div
+            v-for="pal in visiblePals"
+            :key="pal.id"
+            class="live-row"
+            :class="{ tracked: trackedId === pal.id, alpha: pal.alpha }"
+            role="row"
+          >
+            <span class="live-identity">
+              <SafeImage :src="palIcon(pal.palId)" :alt="pal.name" :fallback-label="pal.name" />
+              <span>
+                <strong
+                  >{{ pal.name }}
+                  <span v-if="pal.gender">{{ pal.gender === 'female' ? '♀' : '♂' }}</span></strong
+                >
+                <small>Rank {{ pal.rank }}</small>
+              </span>
+            </span>
+            <span>{{ pal.level }}</span>
+            <span>{{ pal.distanceMeters.toFixed(0) }} m</span>
+            <span>{{ pal.hpIv }}</span>
+            <span>{{ pal.attackIv }}</span>
+            <span>{{ pal.defenseIv }}</span>
+            <span>{{ pal.averageIv }}%</span>
+            <span class="live-tags">
+              <span v-for="item in pal.elements" :key="item">{{ item }}</span>
+              <span v-if="pal.lucky">Lucky</span>
+              <span v-if="pal.predator">Predator</span>
+              <span v-for="item in pal.passives" :key="item.id">{{ item.name }}</span>
+            </span>
+            <span class="live-skills">{{ pal.skills.map((item) => item.name).join(' · ') }}</span>
+            <label class="live-track"
+              ><input
+                type="checkbox"
+                :checked="trackedId === pal.id"
+                @change="trackedId === pal.id ? stopTracking() : trackTarget(pal)"
+              />
+              Track</label
+            >
+          </div>
+        </div>
+
+        <div v-else-if="tab === 'treasures'" class="live-treasures">
+          <div class="live-treasure live-treasure--head">
+            <span>Target</span>
+            <span>Contents</span>
+            <span>Distance</span>
+            <span></span>
+          </div>
+          <div
+            v-for="item in objects"
+            :key="item.id"
+            class="live-treasure"
+            :class="{ tracked: trackedId === item.id }"
+          >
+            <strong>
+              <span class="live-mark">{{ liveTreasureMark(item.name) }}</span>
+              {{ item.name }}
+            </strong>
+            <div class="live-contents">
+              <span v-for="entry in item.contents" :key="`${item.id}-${entry.id}`">
+                <SafeImage
+                  :src="liveItemIconUrl(entry.id)"
+                  :alt="entry.name"
+                  :fallback-label="entry.name"
+                />
+                {{ entry.name }} ×{{ entry.count.toLocaleString('en-US') }}
+              </span>
+              <span v-if="item.contents.length === 0" class="live-empty">{{ 'Empty' }}</span>
+            </div>
+            <span>{{ item.distanceMeters.toFixed(1) }} m</span>
+            <label
+              ><input
+                type="checkbox"
+                :checked="trackedId === item.id"
+                @change="trackedId === item.id ? stopTracking() : trackTarget(item)"
+              />
+              Track</label
+            >
+          </div>
+        </div>
+
+        <div v-else class="live-objects grid">
           <div
             v-for="item in objects"
             :key="item.id"
@@ -359,32 +533,48 @@ onBeforeUnmount(() => {
 .live-page {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
+  width: 100%;
+  max-width: none;
+  padding: 12px 14px 16px;
+  font-size: 12px;
 }
 .live-header,
 .live-filters,
 .live-tabs,
 .live-view-toggle {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   align-items: center;
 }
-.live-status,
-.view-subtitle {
-  margin: 6px 0 0;
+.live-header .view-title {
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+}
+.live-status {
+  margin: 0;
   color: #94a3b8;
+  font-size: 12px;
 }
 .live-tabs button,
 .live-filters button,
 .live-filters select,
 .live-filters input,
-.live-view-toggle button {
+.live-view-toggle button,
+.live-filters label {
   background: #111827;
   color: inherit;
   border: 1px solid #334155;
-  border-radius: 8px;
-  padding: 6px 10px;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.live-filters label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
 }
 .live-tabs button.active,
 .live-view-toggle button.active {
@@ -393,68 +583,211 @@ onBeforeUnmount(() => {
 }
 .live-pals {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 10px;
-}
-.live-pals:not(.compact) {
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 6px;
 }
 .live-card,
 .live-object {
   background: #0f172a;
   border: 1px solid #1e293b;
-  border-radius: 10px;
-  padding: 10px;
+  border-radius: 8px;
+  padding: 6px 8px;
 }
 .live-card.tracked,
-.live-object.tracked {
+.live-object.tracked,
+.live-row.tracked,
+.live-treasure.tracked {
   border-color: #38bdf8;
 }
-.live-card header,
-.live-object {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.live-card.alpha,
+.live-row.alpha {
+  box-shadow: inset 2px 0 0 #f59e0b;
 }
-.live-card img,
-.live-object img,
+.live-card header,
+.live-object,
+.live-identity {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.live-card :deep(.safe-image),
+.live-object :deep(.safe-image),
+.live-identity :deep(.safe-image),
 .live-card :deep(img),
 .live-object :deep(img),
-.live-card :deep(.safe-image),
-.live-object :deep(.safe-image) {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
+.live-identity :deep(img) {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   object-fit: contain;
 }
 .live-card header div,
-.live-object div {
+.live-object div,
+.live-identity span {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
+.live-card strong,
+.live-object strong,
+.live-identity strong,
+.live-treasure strong {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.live-card small,
+.live-object small,
+.live-identity small {
+  color: #94a3b8;
+  font-size: 11px;
+}
+.live-track {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: #cbd5e1;
+  font-size: 11px;
+  white-space: nowrap;
+}
 .live-ivs,
-.live-tags,
-.live-rank {
+.live-tags {
   display: flex;
-  gap: 8px;
+  gap: 4px;
   flex-wrap: wrap;
-  margin: 8px 0 0;
+  margin: 5px 0 0;
+}
+.live-ivs span {
+  color: #cbd5e1;
+  font-size: 11px;
 }
 .live-tags span {
   background: #1e293b;
   border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 12px;
+  padding: 1px 6px;
+  font-size: 10px;
+  line-height: 1.4;
 }
-.live-objects {
+.live-skills {
+  margin: 4px 0 0;
+  color: #94a3b8;
+  font-size: 10px;
+  line-height: 1.3;
+}
+.live-table {
   display: flex;
   flex-direction: column;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.live-row {
+  display: grid;
+  grid-template-columns:
+    minmax(140px, 1.3fr) 36px 52px 36px 40px 40px 42px minmax(120px, 1.2fr) minmax(120px, 1.4fr)
+    58px;
   gap: 8px;
+  align-items: center;
+  padding: 5px 8px;
+  border-top: 1px solid #1e293b;
+  background: #0f172a;
+}
+.live-row--head {
+  border-top: 0;
+  background: #111827;
+  color: #94a3b8;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.live-row .live-tags,
+.live-row .live-skills {
+  margin: 0;
 }
 .live-objects.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 6px;
+}
+.live-treasures {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.live-treasure {
+  display: grid;
+  grid-template-columns: 148px 1fr 68px 58px;
+  gap: 8px;
+  align-items: center;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+.live-treasure--head {
+  background: transparent;
+  border: 0;
+  color: #94a3b8;
+  padding: 0 8px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.live-contents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.live-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 4px;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 10px;
+}
+.live-treasure strong {
+  display: flex;
+  align-items: center;
+}
+.live-contents span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #1e293b;
+  border-radius: 999px;
+  padding: 1px 6px 1px 3px;
+  font-size: 11px;
+}
+.live-contents :deep(.safe-image),
+.live-contents :deep(img) {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  object-fit: contain;
+}
+.live-empty {
+  color: #94a3b8;
+  background: transparent;
+}
+@media (max-width: 980px) {
+  .live-row {
+    grid-template-columns: minmax(120px, 1fr) 36px 48px 1fr 58px;
+  }
+  .live-row span:nth-child(4),
+  .live-row span:nth-child(5),
+  .live-row span:nth-child(6),
+  .live-row span:nth-child(9),
+  .live-row--head span:nth-child(4),
+  .live-row--head span:nth-child(5),
+  .live-row--head span:nth-child(6),
+  .live-row--head span:nth-child(9) {
+    display: none;
+  }
 }
 </style>

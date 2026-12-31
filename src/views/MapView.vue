@@ -531,50 +531,55 @@ async function toggleMouseLoop() {
             </svg>
           </button>
         </div>
-      </div>
 
-      <!-- Scrollable content -->
-      <div class="map-sidebar__scroll">
-
-        <div
-          class="player-position-status"
-          :class="{
-            'player-position-status--ready': server.playerPosition?.status === 'ready',
-            'player-position-status--off': !server.playerPositionTracking,
-          }"
-          role="status"
-        >
-          <span class="player-position-status__dot" />
-          <span>{{ playerPositionStatusText }}</span>
+        <div class="player-position-bar">
+          <div
+            class="player-position-status"
+            :class="{
+              'player-position-status--ready': server.playerPosition?.status === 'ready',
+              'player-position-status--off': !server.playerPositionTracking,
+            }"
+            role="status"
+          >
+            <span class="player-position-status__dot" />
+            <span>{{ playerPositionStatusText }}</span>
+          </div>
+          <button
+            type="button"
+            class="player-position-toggle"
+            :aria-pressed="server.playerPositionTracking"
+            @click="server.setPlayerPositionTracking(!server.playerPositionTracking)"
+          >
+            {{ server.playerPositionTracking ? 'Disable tracking' : 'Enable tracking' }}
+          </button>
         </div>
-        <button
-          type="button"
-          class="player-position-toggle"
-          :aria-pressed="server.playerPositionTracking"
-          @click="server.setPlayerPositionTracking(!server.playerPositionTracking)"
-        >
-          {{ server.playerPositionTracking ? 'Disable position tracking' : 'Enable position tracking' }}
-        </button>
 
-        <label class="arrow-arrival-option">
-          <input
-            type="checkbox"
-            :checked="server.arrowStopOnArrival"
-            @change="changeArrowStopOnArrival"
-          />
-          Turn off 3D arrow on arrival
-        </label>
-        <label class="arrow-arrival-option">
-          <input
-            type="checkbox"
-            :checked="mapStore.hideCollectedEffigies"
-            @change="mapStore.setHideCollectedEffigies(($event.target as HTMLInputElement).checked)"
-          />
-          Hide collected effigies
-        </label>
-        <p v-if="collectedEffigyText" class="effigy-save-status">{{ collectedEffigyText }}</p>
-        <p v-if="travelUnlockText" class="effigy-save-status">{{ travelUnlockText }}</p>
-        <p v-if="dungeonPortalText" class="effigy-save-status">{{ dungeonPortalText }}</p>
+        <div class="sidebar-options">
+          <label class="arrow-arrival-option">
+            <input
+              type="checkbox"
+              :checked="server.arrowStopOnArrival"
+              @change="changeArrowStopOnArrival"
+            />
+            Turn off 3D arrow on arrival
+          </label>
+          <label class="arrow-arrival-option">
+            <input
+              type="checkbox"
+              :checked="mapStore.hideCollectedEffigies"
+              @change="mapStore.setHideCollectedEffigies(($event.target as HTMLInputElement).checked)"
+            />
+            Hide collected effigies
+          </label>
+        </div>
+        <div
+          v-if="collectedEffigyText || travelUnlockText || dungeonPortalText"
+          class="save-progress-strip"
+        >
+          <p v-if="collectedEffigyText" class="effigy-save-status">{{ collectedEffigyText }}</p>
+          <p v-if="travelUnlockText" class="effigy-save-status">{{ travelUnlockText }}</p>
+          <p v-if="dungeonPortalText" class="effigy-save-status">{{ dungeonPortalText }}</p>
+        </div>
 
         <div
           v-if="server.directionArrow?.active || server.directionArrow?.status === 'error'"
@@ -590,7 +595,6 @@ async function toggleMouseLoop() {
           </button>
         </div>
 
-        <!-- Search -->
         <div class="map-sidebar__search">
           <input
             v-model="searchInput"
@@ -600,7 +604,10 @@ async function toggleMouseLoop() {
             aria-label="Search markers"
           />
         </div>
+      </div>
 
+      <!-- Scrollable content -->
+      <div class="map-sidebar__scroll">
         <!-- Loading / error -->
         <div v-if="mapStore.loading" class="map-sidebar__status">Loading…</div>
         <div v-else-if="mapStore.error" class="map-sidebar__status map-sidebar__status--error">
@@ -1042,10 +1049,10 @@ async function toggleMouseLoop() {
 .map-sidebar__header {
   flex-shrink: 0;
   border-bottom: 1px solid #2a2a3e;
-  padding: 8px 10px;
+  padding: 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   background: rgba(15, 18, 32, 0.99);
   position: sticky;
   top: 0;
@@ -1055,7 +1062,7 @@ async function toggleMouseLoop() {
 .map-sidebar__zone-btns {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 4px;
 }
 
 .zone-btn {
@@ -1063,8 +1070,8 @@ async function toggleMouseLoop() {
   align-items: center;
   gap: 6px;
   justify-content: center;
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
   border: 1px solid #3c3c4d;
   background: transparent;
   color: #7777aa;
@@ -1114,20 +1121,33 @@ async function toggleMouseLoop() {
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #3c3c4d transparent;
-  padding: 8px 0;
+  padding: 2px 0;
 }
 
 .map-sidebar__search {
-  padding: 0 10px 6px;
+  padding: 0;
+}
+
+.player-position-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .player-position-status {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 8px 10px 10px;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  padding: 0;
   color: #8888aa;
   font-size: 11px;
+}
+.player-position-status span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .player-position-status__dot {
@@ -1152,36 +1172,50 @@ async function toggleMouseLoop() {
   background: #7777aa;
 }
 .player-position-toggle {
-  width: 100%;
-  margin: 0.45rem 0 0.7rem;
-  padding: 0.45rem 0.6rem;
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 3px 7px;
   border: 1px solid #34344d;
   border-radius: 6px;
   background: #171727;
   color: #c5c5df;
   cursor: pointer;
   font: inherit;
-  font-size: 0.76rem;
+  font-size: 10px;
   font-weight: 700;
+  white-space: nowrap;
 }
 .player-position-toggle:hover {
   background: #252535;
   box-shadow: 0 0 7px #22c55e88;
 }
 
+.sidebar-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+}
 .arrow-arrival-option {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 0 10px 8px;
+  gap: 5px;
+  margin: 0;
   color: #9999bb;
-  font-size: 11px;
+  font-size: 10px;
   cursor: pointer;
+  line-height: 1.25;
+}
+.save-progress-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
 }
 .effigy-save-status {
-  margin: -4px 10px 8px;
+  margin: 0;
   color: #7777aa;
-  font-size: 11px;
+  font-size: 10px;
+  line-height: 1.3;
 }
 
 .arrow-arrival-option input {
@@ -1194,8 +1228,8 @@ async function toggleMouseLoop() {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 10px 8px;
-  padding: 7px 9px;
+  margin: 0;
+  padding: 5px 7px;
   border: 1px solid rgba(62, 207, 142, 0.4);
   border-radius: 8px;
   background: rgba(62, 207, 142, 0.08);
@@ -1224,8 +1258,8 @@ async function toggleMouseLoop() {
   border: 1px solid #3c3c4d;
   border-radius: 8px;
   color: #ccccee;
-  font-size: 12px;
-  padding: 6px 10px;
+  font-size: 11px;
+  padding: 4px 8px;
   outline: none;
   transition: border-color 0.15s;
 }
@@ -1332,7 +1366,7 @@ async function toggleMouseLoop() {
   display: flex;
   width: 100%;
   min-width: 0;
-  height: 70px;
+  height: 52px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -1359,8 +1393,8 @@ async function toggleMouseLoop() {
 }
 
 .spawn-location-card img {
-  width: 42px;
-  height: 42px;
+  width: 28px;
+  height: 28px;
   flex: 0 0 auto;
   border-radius: 50%;
   object-fit: contain;
@@ -1394,7 +1428,7 @@ async function toggleMouseLoop() {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 0;
+  padding: 5px 0;
   background: none;
   border: none;
   color: #e6e6ff;
@@ -1449,19 +1483,19 @@ async function toggleMouseLoop() {
 .filter-group__list {
   list-style: none;
   margin: 0;
-  padding: 2px 6px 6px;
+  padding: 1px 6px 4px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 3px;
+  gap: 2px;
 }
 
 .filter-type-btn {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 16px 1fr auto;
   align-items: center;
   gap: 4px;
   width: 100%;
-  padding: 5px 7px;
+  padding: 3px 5px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: #1a1a2e;
@@ -1474,8 +1508,8 @@ async function toggleMouseLoop() {
   line-height: 1.2;
 }
 .filter-type-btn__icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
   border-radius: 50%;
   background-color: #0f1428;
@@ -1515,7 +1549,7 @@ async function toggleMouseLoop() {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 5px 10px;
   border-top: 1px solid #1e1e2e;
 }
 
@@ -1529,7 +1563,7 @@ async function toggleMouseLoop() {
 }
 
 .tools-panel > summary {
-  padding: 8px 12px;
+  padding: 5px 10px;
   color: #9999bb;
   font-weight: 700;
   font-size: 10px;
@@ -1749,7 +1783,7 @@ async function toggleMouseLoop() {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
+  padding: 5px 10px;
   border-top: 1px solid #1e1e2e;
   font-size: 10px;
   color: #6666aa;

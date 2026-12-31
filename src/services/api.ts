@@ -20,6 +20,7 @@ import {
   dungeonPortalsSchema,
   directionArrowStateSchema,
   liveEggsStateSchema,
+  liveTrackingPresentSchema,
   liveTrackingStateSchema,
   gameMarkerStateSchema,
   healthSchema,
@@ -34,6 +35,7 @@ import {
   type DirectionArrowState,
   type DirectionTarget,
   type LiveEggsState,
+  type LiveTrackingPresent,
   type LiveTrackingState,
   type GameMarkerState,
   type HealthState,
@@ -139,6 +141,12 @@ export const api = {
   getLiveTrackingState: async (): Promise<LiveTrackingState> => {
     const response = await request('/live-tracking/state', { cache: 'no-store' }, 20_000)
     return liveTrackingStateSchema.parse(await response.json())
+  },
+  getLiveTrackingPresent: async (id: string, className = ''): Promise<LiveTrackingPresent> => {
+    const params = new URLSearchParams({ id })
+    if (className) params.set('className', className)
+    const response = await request(`/live-tracking/present?${params}`, { cache: 'no-store' }, 8_000)
+    return liveTrackingPresentSchema.parse(await response.json())
   },
   getCollectedEffigies: (): Promise<CollectedEffigiesState> =>
     json('/save-progress/effigies', collectedEffigiesSchema, { cache: 'no-store' }),

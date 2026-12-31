@@ -195,6 +195,15 @@ export const liveTrackObjectSchema = z.object({
   name: z.string(),
   palId: z.string(),
   alpha: z.boolean(),
+  contents: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        count: z.number().int(),
+      }),
+    )
+    .default([]),
   distanceMeters: z.number().finite(),
   gameX: z.number().finite(),
   gameY: z.number().finite(),
@@ -212,6 +221,13 @@ const liveTrackingStatusSchema = z.enum([
   'invalid_position',
   'probe_error',
 ])
+
+export const liveTrackingPresentSchema = z.object({
+  ok: z.boolean(),
+  present: z.boolean(),
+  status: liveTrackingStatusSchema.optional(),
+  error: z.string(),
+})
 
 export const liveTrackingStateSchema = z.object({
   ok: z.boolean(),
@@ -277,6 +293,7 @@ export type LiveEggsState = z.infer<typeof liveEggsStateSchema>
 export type LivePal = z.infer<typeof livePalSchema>
 export type LiveTrackObject = z.infer<typeof liveTrackObjectSchema>
 export type LiveTrackingState = z.infer<typeof liveTrackingStateSchema>
+export type LiveTrackingPresent = z.infer<typeof liveTrackingPresentSchema>
 export type CollectedEffigiesState = z.infer<typeof collectedEffigiesSchema>
 export type CollectedListsState = z.infer<typeof collectedListsSchema>
 export type DungeonPortalsState = z.infer<typeof dungeonPortalsSchema>

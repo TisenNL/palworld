@@ -36,7 +36,7 @@ from .marker_timing import (
     record_ocr_meta,
 )
 from .live_eggs import read_live_eggs
-from .live_tracking import read_live_tracking
+from .live_tracking import live_track_actor_present, read_live_tracking
 from .player_position import read_palworld_position
 from .save_progress import read_collected_effigies, read_dungeon_progress, read_list_progress
 
@@ -1143,6 +1143,7 @@ _QUIET_EXACT_PATHS = frozenset(
         "/player-position/state",
         "/live-eggs/state",
         "/live-tracking/state",
+        "/live-tracking/present",
         "/save-progress/effigies",
         "/save-progress/lists",
         "/save-progress/dungeons",
@@ -1280,6 +1281,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self._request_allowed():
             return
         parsed = urlparse(self.path)
+        if parsed.path == "/live-tracking/present":
+            query = parse_qs(parsed.query)
+            actor_id = (query.get("id") or [""])[0]
+            class_name = (query.get("className") or [""])[0]
+            self._json(200, live_track_actor_present(actor_id, class_name))
+            return
         if parsed.path == "/live-tracking/state":
             try:
                 self._json(200, read_live_tracking())

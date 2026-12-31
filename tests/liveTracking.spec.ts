@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { filterLiveObjects, filterLivePals, uniquePalOptions } from '@/domain/liveTracking'
+import {
+  filterLiveObjects,
+  filterLivePals,
+  liveItemIconUrl,
+  liveTreasureMark,
+  uniquePalOptions,
+} from '@/domain/liveTracking'
 import type { LivePal, LiveTrackObject } from '@/types/server'
 
 function pal(partial: Partial<LivePal> & Pick<LivePal, 'id' | 'name' | 'palId'>): LivePal {
@@ -78,6 +84,7 @@ describe('live tracking filters', () => {
         name: 'Log',
         palId: '',
         alpha: false,
+        contents: [{ id: 'Money', name: 'Gold Coin', count: 12 }],
         distanceMeters: 8,
         gameX: 0,
         gameY: 0,
@@ -86,6 +93,17 @@ describe('live tracking filters', () => {
       },
     ]
     expect(filterLiveObjects(items, 'log')).toHaveLength(1)
+    expect(filterLiveObjects(items, 'gold')).toHaveLength(1)
     expect(filterLiveObjects(items, 'ore')).toHaveLength(0)
+  })
+
+  it('maps treasure contents and target marks to icons', () => {
+    expect(liveItemIconUrl('Money')).toContain('T_itemicon_Material_Money.webp')
+    expect(liveItemIconUrl('PalSphere')).toContain('T_itemicon_PalSphere.webp')
+    expect(liveItemIconUrl('FishingBait')).toContain('T_itemicon_Consume_FishingBait_1.webp')
+    expect(liveItemIconUrl('Blueprint_FurHelmet')).toContain('T_itemicon_Material_Blueprint.webp')
+    expect(liveTreasureMark('Treasure Chest')).toBe('T')
+    expect(liveTreasureMark('Junk Pile')).toBe('J')
+    expect(liveTreasureMark('Salvage Site')).toBe('S')
   })
 })

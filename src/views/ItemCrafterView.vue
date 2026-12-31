@@ -1,32 +1,128 @@
 <script setup lang="ts">
 import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import SafeImage from '@/components/common/SafeImage.vue'
-import CraftBracket from '@/components/crafter/CraftBracket.vue'
+import type { CraftNode } from '@/domain/itemCraft'
 import { useItemCrafterStore } from '@/stores/itemCrafter'
 
+interface RecipeIngredient {
+  key: string
+  name: string
+  qty: number
+  craftable: boolean
+  icon?: string
+}
+
+interface RecipeCard {
+  key: string
+  name: string
+  qty: number
+  icon?: string
+  ingredients: RecipeIngredient[]
+}
+
+const GATHER_KEY = 'palworld:item-crafter:gathered'
+
 const crafter = useItemCrafterStore()
-const rawOpen = ref(true)
+const gathered = ref<Record<string, boolean>>(loadGathered())
 
 const fmt = (value: number) => value.toLocaleString('en-US')
+const remainingCount = computed(
+  () => crafter.materials.filter((material) => !gathered.value[gatherId(material.key)]).length,
+)
+const recipes = computed(() => collectRecipes(crafter.plan?.tree ?? []))
+
+function gatherId(materialKey: string): string {
+  return `${crafter.itemKey}:${materialKey}`
+}
+
+function collectRecipes(nodes: CraftNode[]): RecipeCard[] {
+  const cards = new Map<string, RecipeCard>()
+  const visit = (node: CraftNode): void => {
+    for (const child of node.children) visit(child)
+    if (node.craftable && node.children.length > 0) {
+      const current = cards.get(node.key)
+      if (!current) {
+        const card: RecipeCard = {
+          key: node.key,
+          name: node.name,
+          qty: node.qty,
+          ingredients: node.children.map((child) => {
+            const ingredient: RecipeIngredient = {
+              key: child.key,
+              name: child.name,
+              qty: child.qty,
+              craftable: child.craftable,
+            }
+            if (child.icon) ingredient.icon = child.icon
+            return ingredient
+          }),
+        }
+        if (node.icon) card.icon = node.icon
+        cards.set(node.key, card)
+      } else {
+        current.qty += node.qty
+        for (const child of node.children) {
+          const ingredient = current.ingredients.find((row) => row.key === child.key)
+          if (ingredient) ingredient.qty += child.qty
+          else {
+            const next: RecipeIngredient = {
+              key: child.key,
+              name: child.name,
+              qty: child.qty,
+              craftable: child.craftable,
+            }
+            if (child.icon) next.icon = child.icon
+            current.ingredients.push(next)
+          }
+        }
+      }
+    }
+  }
+  for (const node of nodes) visit(node)
+  return [...cards.values()]
+}
+
+function loadGathered(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(GATHER_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, boolean] => entry[1] === true),
+    )
+  } catch {
+    return {}
+  }
+}
+
+function toggleGathered(materialKey: string): void {
+  const id = gatherId(materialKey)
+  gathered.value = { ...gathered.value, [id]: !gathered.value[id] }
+}
+
+watch(
+  gathered,
+  (value) => {
+    localStorage.setItem(GATHER_KEY, JSON.stringify(value))
+  },
+  { deep: true },
+)
 </script>
 
 <template>
   <div class="content-pane ic-pane">
     <div class="ic-wrap">
-      <!-- ══ HEADER — title + controls share one row to give the bracket space ══ -->
       <header class="ic-header">
         <div class="title-block">
-          <p class="eyebrow">Crafting calculator</p>
           <h1>Item Crafter</h1>
-          <p v-if="crafter.plan?.note" class="ic-note" :title="crafter.plan.note">
-            <i class="pi pi-info-circle" aria-hidden="true" />
-            <span>{{ crafter.plan.note }}</span>
+          <p v-if="crafter.plan" class="ic-note">
+            {{ fmt(crafter.effectiveQuantity) }} × {{ crafter.plan.rootName }}
+            <span v-if="crafter.plan.note"> · {{ crafter.plan.note }}</span>
           </p>
         </div>
-
         <div class="ic-controls">
           <label class="ic-field ic-field--item">
             <span>Item</span>
@@ -57,77 +153,82 @@ const fmt = (value: number) => value.toLocaleString('en-US')
         </div>
       </header>
 
-      <!-- ══ RAW MATERIALS — slim, collapsible shopping list ══ -->
-      <section v-if="crafter.plan" class="ic-raw" aria-label="Raw materials">
-        <div class="ic-raw-head">
-          <h2 class="panel-heading">
-            Raw materials
-            <span class="ic-count">{{ fmt(crafter.materials.length) }}</span>
-            <span class="ic-qty-chip"
-              >{{ fmt(crafter.effectiveQuantity) }} × {{ crafter.plan.rootName }}</span
-            >
-          </h2>
-          <button
-            type="button"
-            class="ic-raw-toggle"
-            :aria-expanded="rawOpen"
-            @click="rawOpen = !rawOpen"
-          >
-            <i :class="rawOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" aria-hidden="true" />
-            {{ rawOpen ? 'Hide' : 'Show' }}
-          </button>
-        </div>
+      <ul v-if="crafter.warnings.length > 0" class="ic-warnings">
+        <li v-for="warning in crafter.warnings" :key="warning">{{ warning }}</li>
+      </ul>
 
-        <div
-          v-show="rawOpen"
-          class="ic-mat-grid"
-          role="list"
-          aria-label="Raw materials with totals"
-        >
-          <div
-            v-for="material in crafter.materials"
-            :key="material.key"
-            class="mat-tile"
-            role="listitem"
-            :title="`${material.name} — ${fmt(material.total)}`"
-            :aria-label="`${material.name}: ${fmt(material.total)}`"
-          >
-            <span class="mat-icon">
-              <SafeImage
-                :src="material.icon ?? ''"
-                :alt="material.name"
-                :fallback-label="material.name"
-              />
-            </span>
-            <span class="mat-total">{{ fmt(material.total) }}</span>
+      <div v-if="crafter.plan" class="ic-board">
+        <section class="ic-panel ic-need" aria-label="Materials to gather">
+          <div class="ic-panel-head">
+            <h2>Need to gather</h2>
+            <span>{{ remainingCount }} left · {{ crafter.materials.length }} total</span>
           </div>
-        </div>
-      </section>
-
-      <!-- ══ BRACKET — the whole remaining screen ══ -->
-      <section class="ic-panel ic-bracket" aria-label="Crafting tree tournament">
-        <div class="ic-bracket-head">
-          <h2 class="panel-heading">Crafting tree</h2>
-          <p>Every round feeds the next — raw materials on the left, the champion on the right.</p>
-          <ul v-if="crafter.warnings.length > 0" class="ic-warnings">
-            <li v-for="warning in crafter.warnings" :key="warning">
-              <i class="pi pi-exclamation-triangle" aria-hidden="true" />
-              <span>{{ warning }}</span>
+          <ul class="need-list">
+            <li v-for="material in crafter.materials" :key="material.key">
+              <label class="need-row" :class="{ done: gathered[gatherId(material.key)] }">
+                <input
+                  type="checkbox"
+                  :checked="gathered[gatherId(material.key)] === true"
+                  @change="toggleGathered(material.key)"
+                />
+                <span class="need-icon">
+                  <SafeImage
+                    :src="material.icon ?? ''"
+                    :alt="material.name"
+                    :fallback-label="material.name"
+                  />
+                </span>
+                <span class="need-name">{{ material.name }}</span>
+                <span class="need-qty">{{ fmt(material.total) }}</span>
+              </label>
             </li>
           </ul>
-        </div>
+        </section>
 
-        <div class="ic-bracket-body">
-          <CraftBracket v-if="crafter.bracket" :bracket="crafter.bracket" />
-          <p v-else class="ic-empty">
-            {{
-              crafter.hasData
-                ? 'Select an item to see its crafting tree.'
-                : 'No recipe data yet. Run "node scripts/fetch-recipes.mjs" to generate src/data/recipes.json.'
-            }}
-          </p>
-        </div>
-      </section>
+        <section class="ic-panel ic-plan" aria-label="Crafting steps">
+          <div class="ic-panel-head">
+            <h2>Crafting steps</h2>
+            <span>{{ recipes.length }} recipes</span>
+          </div>
+          <div class="recipe-grid">
+            <article v-for="recipe in recipes" :key="recipe.key" class="recipe-card">
+              <header>
+                <span class="need-icon">
+                  <SafeImage
+                    :src="recipe.icon ?? ''"
+                    :alt="recipe.name"
+                    :fallback-label="recipe.name"
+                  />
+                </span>
+                <strong>{{ recipe.name }}</strong>
+                <span>× {{ fmt(recipe.qty) }}</span>
+              </header>
+              <ul>
+                <li v-for="ingredient in recipe.ingredients" :key="ingredient.key">
+                  <span class="need-icon">
+                    <SafeImage
+                      :src="ingredient.icon ?? ''"
+                      :alt="ingredient.name"
+                      :fallback-label="ingredient.name"
+                    />
+                  </span>
+                  <span>{{ ingredient.name }}</span>
+                  <em>{{ fmt(ingredient.qty) }}</em>
+                  <small>{{ ingredient.craftable ? 'Craft' : 'Raw' }}</small>
+                </li>
+              </ul>
+            </article>
+          </div>
+        </section>
+      </div>
+
+      <p v-else class="ic-empty">
+        {{
+          crafter.hasData
+            ? 'Select an item to see its crafting plan.'
+            : 'No recipe data yet. Run "node scripts/fetch-recipes.mjs" to generate src/data/recipes.json.'
+        }}
+      </p>
     </div>
   </div>
 </template>
@@ -137,21 +238,15 @@ const fmt = (value: number) => value.toLocaleString('en-US')
   height: 100%;
   overflow: hidden;
 }
-
 .ic-wrap {
   display: flex;
   flex-direction: column;
-  gap: clamp(4px, 0.8vmin, 10px);
+  gap: 6px;
   height: 100%;
-  max-height: 100%;
-  padding: clamp(0.5rem, 1.3vmin, 0.9rem) clamp(0.9rem, 2.2vw, 1.6rem);
+  padding: 8px 10px;
   box-sizing: border-box;
   overflow: hidden;
 }
-
-/* ════════════════════════════════════════════════════════════
-   HEADER
-   ════════════════════════════════════════════════════════════ */
 .ic-header {
   display: flex;
   align-items: flex-end;
@@ -159,307 +254,182 @@ const fmt = (value: number) => value.toLocaleString('en-US')
   gap: 12px;
   flex-wrap: wrap;
 }
-
-.title-block {
-  min-width: 0;
-}
-
 .title-block h1 {
-  margin: 2px 0 0;
-  font-size: clamp(1.15rem, 2.4vmin, 1.8rem);
-  font-weight: 800;
-  letter-spacing: -0.04em;
-}
-
-.eyebrow {
   margin: 0;
-  color: var(--accent, #22d3ee);
-  font-size: 0.64rem;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 1.1rem;
+  letter-spacing: -0.03em;
 }
-
 .ic-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: min(60ch, 50vw);
-  margin: 3px 0 0;
-  color: var(--muted, #9aabc2);
-  font-size: 0.7rem;
-  line-height: 1.3;
+  margin: 2px 0 0;
+  color: #94a3b8;
+  font-size: 12px;
 }
-
-.ic-note span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ic-note i {
-  flex-shrink: 0;
-  color: var(--accent, #22d3ee);
-}
-
 .ic-controls {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
-
 .ic-field {
   display: grid;
-  gap: 4px;
-  min-width: 0;
+  gap: 3px;
 }
-
 .ic-field--item {
-  width: clamp(200px, 26vw, 320px);
+  width: min(280px, 42vw);
 }
-
 .ic-field--qty {
-  width: clamp(110px, 12vw, 150px);
+  width: 110px;
 }
-
 .ic-field > span {
-  color: var(--muted, #9aabc2);
-  font-size: 0.68rem;
+  color: #94a3b8;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-
-/* ════════════════════════════════════════════════════════════
-   RAW MATERIALS STRIP
-   ════════════════════════════════════════════════════════════ */
-.ic-raw {
-  display: grid;
-  gap: 6px;
-}
-
-.ic-raw-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.panel-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0;
-  font-size: 0.85rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-.ic-count {
-  padding: 1px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  color: var(--muted, #9aabc2);
-  font-size: 0.66rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.ic-qty-chip {
-  color: var(--accent, #22d3ee);
-  font-size: 0.68rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.ic-raw-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--muted, #9aabc2);
-  font-size: 0.68rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    border-color 0.16s ease,
-    color 0.16s ease;
-}
-
-.ic-raw-toggle:hover {
-  border-color: rgba(34, 211, 238, 0.45);
-  color: var(--text, #f1f5f9);
-}
-
-.ic-mat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(clamp(50px, 5.6vw, 74px), 1fr));
-  gap: clamp(5px, 0.8vmin, 9px);
-}
-
-.mat-tile {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  aspect-ratio: 1;
-  min-width: 0;
-  padding: 5px 4px 4px;
-  box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 10px;
-  background: rgba(12, 20, 38, 0.55);
-  cursor: help;
-  transition:
-    border-color 0.16s ease,
-    background 0.16s ease,
-    transform 0.16s ease;
-}
-
-.mat-tile:hover {
-  border-color: rgba(34, 211, 238, 0.45);
-  background: rgba(34, 211, 238, 0.06);
-  transform: translateY(-2px);
-}
-
-.mat-icon {
-  display: block;
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  overflow: hidden;
-  border-radius: 7px;
-}
-
-.mat-total {
-  flex: 0 0 auto;
-  text-align: center;
-  color: var(--text, #f1f5f9);
-  font-size: clamp(0.62rem, 1.1vmin, 0.75rem);
-  font-variant-numeric: tabular-nums;
-  font-weight: 800;
-  line-height: 1.1;
-}
-
-/* ════════════════════════════════════════════════════════════
-   BRACKET PANEL
-   ════════════════════════════════════════════════════════════ */
-.ic-bracket {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-  padding: clamp(0.5rem, 1.1vmin, 0.8rem);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: clamp(0.75rem, 1.6vmin, 1.25rem);
-  background: rgba(8, 14, 28, 0.6);
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.04) inset,
-    0 24px 48px rgba(2, 6, 23, 0.4);
-}
-
-.ic-bracket-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  flex: 0 0 auto;
-}
-
-.ic-bracket-head p {
-  margin: 0;
-  color: var(--muted, #9aabc2);
-  font-size: 0.68rem;
-  letter-spacing: 0.02em;
-}
-
-.ic-bracket-body {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
 .ic-warnings {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 8px;
+  color: #fbbf24;
+  font-size: 12px;
+  list-style: none;
+}
+.ic-board {
+  display: grid;
+  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
+  gap: 6px;
+  min-height: 0;
+  flex: 1;
+}
+.ic-panel {
   display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  width: 100%;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  background: #0b1220;
+  overflow: hidden;
+}
+.ic-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #1e293b;
+}
+.ic-panel-head h2 {
+  margin: 0;
+  font-size: 13px;
+}
+.ic-panel-head span {
+  color: #94a3b8;
+  font-size: 11px;
+}
+.need-list,
+.recipe-grid {
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+}
+.need-list {
+  list-style: none;
+}
+.recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+  align-content: start;
+}
+.recipe-card {
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  background: #0f172a;
+  padding: 6px;
+}
+.recipe-card header,
+.recipe-card li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+}
+.recipe-card header {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.recipe-card ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-.ic-warnings li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #fbbf24;
-  font-size: 0.68rem;
+.recipe-card li {
+  min-height: 20px;
+  color: #cbd5e1;
+  font-size: 11px;
 }
-
-.ic-empty {
+.recipe-card em,
+.recipe-card header span:last-child {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+.recipe-card small {
+  color: #64748b;
+  font-size: 10px;
+}
+.need-row {
   display: grid;
-  height: 100%;
-  margin: 0;
-  place-content: center;
-  padding: 16px;
-  color: var(--muted, #9aabc2);
-  font-size: 0.8rem;
-  text-align: center;
+  grid-template-columns: 14px 18px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  min-height: 24px;
+  padding: 1px 4px;
+  border-radius: 6px;
+  cursor: pointer;
 }
-
-/* ════════════════════════════════════════════════════════════
-   MOBILE  ≤900px — stack the header, scroll inside the pane
-   ════════════════════════════════════════════════════════════ */
-@media (max-width: 900px) {
-  .ic-pane {
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-color: color-mix(in srgb, var(--muted, #9aabc2) 52%, transparent) transparent;
-    scrollbar-width: thin;
+.need-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.need-row.done {
+  opacity: 0.45;
+}
+.need-row.done .need-name,
+.need-row.done .need-qty {
+  text-decoration: line-through;
+}
+.need-icon,
+.need-icon :deep(.safe-image),
+.need-icon :deep(img) {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.need-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.need-qty {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+.ic-empty {
+  color: #94a3b8;
+}
+@media (max-width: 860px) {
+  .ic-board {
+    grid-template-columns: 1fr;
+    overflow: auto;
   }
-
-  .ic-wrap {
-    height: auto;
-    max-height: none;
-    min-height: 100%;
-    overflow: visible;
-    padding: 12px 14px;
-  }
-
-  .ic-header {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .ic-controls {
-    width: 100%;
-  }
-
-  .ic-field--item {
-    flex: 1 1 auto;
-    width: auto;
-  }
-
-  .ic-note {
-    max-width: 100%;
-  }
-
-  /* The bracket keeps a definite height so it never collapses in an auto row. */
-  .ic-bracket {
-    flex: 0 0 auto;
-  }
-
-  .ic-bracket-body {
-    flex: 0 0 auto;
-    height: 68vh;
-    min-height: 380px;
+  .ic-need {
+    max-height: 40vh;
   }
 }
 </style>

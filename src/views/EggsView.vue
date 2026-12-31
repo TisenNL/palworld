@@ -187,6 +187,10 @@ watch(visible, () => {
   void syncTracking()
 })
 
+watch(trackNearest, (enabled, wasEnabled) => {
+  if (wasEnabled && !enabled) void stopTracking()
+})
+
 onMounted(() => {
   void checklist.ensureBreedData()
   void server.refreshHealth()
@@ -201,9 +205,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div :class="props.embedded ? undefined : 'content-pane'">
-    <div class="view-page eggs-page">
+    <div class="view-page eggs-page" :class="{ embedded: props.embedded }">
       <header class="eggs-header">
-        <div>
+        <div v-if="!props.embedded">
           <h1 class="view-title">Eggs</h1>
           <p class="view-subtitle">
             Eggs stay listed after you walk away, with the Pal inside each one, until you pick them
@@ -290,6 +294,30 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.eggs-page.embedded {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  gap: 8px;
+  font-size: 12px;
+}
+.eggs-page.embedded .eggs-row {
+  min-height: 40px;
+  padding: 4px 8px;
+  gap: 8px;
+}
+.eggs-page.embedded .eggs-avatar {
+  flex-basis: 28px;
+  width: 28px;
+  height: 28px;
+}
+.eggs-page.embedded .eggs-filters input[type='search'],
+.eggs-page.embedded .eggs-filters select,
+.eggs-page.embedded .eggs-filters button,
+.eggs-page.embedded .eggs-row button {
+  padding: 4px 8px;
+  font-size: 12px;
 }
 
 .eggs-header {
