@@ -64,6 +64,19 @@ export const autoLoopStateSchema = z.object({
   steps: z.array(z.string()).default([]),
 })
 
+export const hatcheryCollectStateSchema = z.object({
+  ok: z.boolean(),
+  active: z.boolean(),
+  status: z.enum(['idle', 'running', 'paused', 'stopped', 'error']),
+  step: z.string().default(''),
+  stepIndex: z.number().int().default(-1),
+  iterations: z.number().int().nonnegative().default(0),
+  complete: z.number().int().nonnegative().default(0),
+  hatchery: z.boolean().default(false),
+  message: z.string().default(''),
+  error: z.string().default(''),
+})
+
 export const arenaLoopStateSchema = z.object({
   ok: z.boolean(),
   active: z.boolean(),
@@ -130,6 +143,30 @@ export const collectedListsSchema = z.object({
   status: z.enum(['ready', 'no_save', 'error']),
   matched: z.number(),
   checks: listChecksSchema,
+  error: z.string(),
+})
+
+export const basePalSchema = z.object({
+  instanceId: z.string(),
+  characterId: z.string(),
+  species: z.string(),
+  nickname: z.string(),
+  level: z.number().int(),
+  stars: z.number().int().min(0).max(4),
+  alpha: z.boolean(),
+})
+
+export const baseCampSchema = z.object({
+  id: z.string(),
+  index: z.number().int(),
+  name: z.string(),
+  pals: z.array(basePalSchema),
+})
+
+export const basePalsStateSchema = z.object({
+  ok: z.boolean(),
+  status: z.enum(['ready', 'no_save', 'error']),
+  bases: z.array(baseCampSchema),
   error: z.string(),
 })
 
@@ -284,6 +321,7 @@ export type GameMarkerState = z.infer<typeof gameMarkerStateSchema>
 export type MouseLoopState = z.infer<typeof mouseLoopStateSchema>
 export type ArenaLoopState = z.infer<typeof arenaLoopStateSchema>
 export type AutoLoopState = z.infer<typeof autoLoopStateSchema>
+export type HatcheryCollectState = z.infer<typeof hatcheryCollectStateSchema>
 export type PlayerPosition = z.infer<typeof playerPositionSchema>
 export type PlayerPositionState = z.infer<typeof playerPositionStateSchema>
 export type DirectionArrowState = z.infer<typeof directionArrowStateSchema>
@@ -296,4 +334,6 @@ export type LiveTrackingState = z.infer<typeof liveTrackingStateSchema>
 export type LiveTrackingPresent = z.infer<typeof liveTrackingPresentSchema>
 export type CollectedEffigiesState = z.infer<typeof collectedEffigiesSchema>
 export type CollectedListsState = z.infer<typeof collectedListsSchema>
+export type BasePal = z.infer<typeof basePalSchema>
+export type BasePalsState = z.infer<typeof basePalsStateSchema>
 export type DungeonPortalsState = z.infer<typeof dungeonPortalsSchema>

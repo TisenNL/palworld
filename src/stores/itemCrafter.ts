@@ -16,7 +16,7 @@ const book = loadRecipeBook(rawRecipes)
 export const useItemCrafterStore = defineStore('itemCrafter', () => {
   const roots = listRootKeys(book)
 
-  /** Selected root key from the dropdown; the first root (AI Core) is preselected. */
+  /** Selected root key from the dropdown; the first root is preselected. */
   const itemKey = ref(roots[0] ?? '')
   /** Raw input; may be null while the field is being edited. */
   const quantity = ref<number | null>(1)

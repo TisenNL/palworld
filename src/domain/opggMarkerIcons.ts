@@ -91,12 +91,130 @@ const TYPE_ICONS: Record<string, string> = {
   HardWood:         '/opgg-icons/resources/hardwood.webp',
 }
 
+const ALPHA_BOSS_ICONS = new Set([
+  'aegidron-79',
+  'anubis-55',
+  'arsox-15',
+  'astegon-55',
+  'azurmane-66',
+  'azurobe-40',
+  'beakon-37',
+  'blazamut-52',
+  'blazehowl-30',
+  'broncherry-23',
+  'bushi-25',
+  'caprity-noct-23',
+  'celesdir-65',
+  'celesdir-noct-79',
+  'chillet-11',
+  'cryolinx-terra-62',
+  'dazzi-noct-60',
+  'dinossom-lux-47',
+  'dualith-55',
+  'dualith-noct-70',
+  'dumud-14',
+  'dynamoff-67',
+  'eidrolon-69',
+  'elizabee-39',
+  'elphidran-30',
+  'eye-of-cthulhu-45',
+  'faleris-aqua-66',
+  'fenglope-25',
+  'fenglope-lux-60',
+  'flaracle-68',
+  'foxcicle-15',
+  'foxparks-cryst-15',
+  'frostallion-60',
+  'frostallion-noct-65',
+  'gildane-63',
+  'grintale-17',
+  'grizzbolt-30',
+  'gumoss-11',
+  'jetragon-70',
+  'jormuntide-55',
+  'kingpaca-23',
+  'kingpaca-cryst-46',
+  'kitsun-noct-65',
+  'knocklem-55',
+  'loupmoon-cryst-66',
+  'lunaris-35',
+  'lyleen-58',
+  'lyleen-noct-58',
+  'mammorest-38',
+  'menasting-44',
+  'menasting-terra-55',
+  'moldron-70',
+  'moldron-cryst-78',
+  'mossanda-lux-31',
+  'mycora-78',
+  'needoll-40',
+  'neptilius-60',
+  'nitemary-60',
+  'nitewing-18',
+  'nyafia-60',
+  'omascul-60',
+  'ophydia-69',
+  'paladius-60',
+  'penking-15',
+  'pierdon-50',
+  'prixter-lux-70',
+  'prunelia-63',
+  'reptyro-50',
+  'renjishi-78',
+  'sibelyx-40',
+  'silvegis-62',
+  'slowatt-66',
+  'smokie-60',
+  'snock-65',
+  'splatterina-65',
+  'starryon-63',
+  'suzaku-45',
+  'sweepa-11',
+  'tarantriss-35',
+  'tetroise-55',
+  'tetroise-primo-60',
+  'univolt-31',
+  'vaelet-27',
+  'verdash-35',
+  'warsect-terra-64',
+  'whalaska-55',
+  'whalaska-ignis-74',
+  'wistella-66',
+  'wixen-28',
+  'wumpo-botan-38',
+])
+
+function alphaBossSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+}
+
+function alphaBossIconUrl(marker: Marker): string | null {
+  const displayName = marker.extra?.displayName
+  const level = marker.extra?.level
+  if (typeof displayName !== 'string' || displayName.length === 0) return null
+  const slug = alphaBossSlug(displayName)
+  if (typeof level === 'number') {
+    const exact = `${slug}-${level}`
+    if (ALPHA_BOSS_ICONS.has(exact)) return `/alpha-icons/${exact}.webp`
+  }
+  const prefix = `${slug}-`
+  for (const iconId of ALPHA_BOSS_ICONS) {
+    if (iconId.startsWith(prefix) && /^\d+$/.test(iconId.slice(prefix.length))) {
+      return `/alpha-icons/${iconId}.webp`
+    }
+  }
+  return null
+}
+
 export function getMarkerIconUrl(marker: Marker): string {
   if (marker.type === 'LifmunkEffigy' && marker.subtype) {
     return EFFIGY_ICONS[marker.subtype] ?? '/opgg-icons/effigies/lifmunk.webp'
   }
   if (marker.type === 'Eggs' && marker.subtype) {
     return EGG_ICONS[marker.subtype] ?? '/opgg-icons/eggs/grass.webp'
+  }
+  if (marker.type === 'FieldBoss') {
+    return alphaBossIconUrl(marker) ?? TYPE_ICONS.FieldBoss ?? ''
   }
   return TYPE_ICONS[marker.type] ?? ''
 }
@@ -183,6 +301,7 @@ export function getMarkerHtml(
   const color   = getMarkerColor(marker)
   const bgColor = getMarkerBgColor(marker)
   const isLarge = ['FieldBoss', 'BossTower', 'FastTravels', 'WatchTower'].includes(marker.type)
+  const portrait = iconUrl.startsWith('/alpha-icons/')
 
   const imageStyle = [
     `width:${pixelSize}px`,
@@ -192,7 +311,7 @@ export function getMarkerHtml(
     `display:block`,
     `border-radius:50%`,
     `border:2px solid ${color}`,
-    `background-size:75%`,
+    `background-size:${portrait ? 'cover' : '75%'}`,
     `background-repeat:no-repeat`,
     `background-position:center`,
     `box-shadow:0 2px 6px rgba(0,0,0,.6)`,

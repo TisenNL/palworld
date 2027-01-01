@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from PIL import Image, ImageFilter, ImageGrab, ImageOps
 from .arena_loop import ArenaLoop, validate_config as validate_arena_config
 from .autoloop import DEFAULT_INPUT_DELAY, DEFAULT_WAITS, WAIT_KEYS, AutoLoop, AutoLoopError
+from .hatchery_collect import DEFAULT_TIMEOUT, HatcheryCollect
 from .direction_arrow import DirectionArrow, parse_stop_on_arrival, parse_target
 from .game_marker_automation import GameMarkerController, MouseComboLoop, WindowsGameInput
 from .marker_timing import (
@@ -38,6 +39,7 @@ from .marker_timing import (
 from .live_eggs import read_live_eggs
 from .live_tracking import live_track_actor_present, read_live_tracking
 from .player_position import read_palworld_position
+from .base_pals import read_base_pals
 from .save_progress import read_collected_effigies, read_dungeon_progress, read_list_progress
 
 PORT = int(os.environ.get("PALWORLD_PORT", "8765"))
@@ -162,6 +164,7 @@ mouse_loop_state = {
 mouse_loop_controller: Optional[MouseComboLoop] = None
 autoloop_controller: Optional[AutoLoop] = None
 arena_controller: Optional[ArenaLoop] = None
+hatchery_controller: Optional[HatcheryCollect] = None
 
 
 def update_game_marker_state(**changes) -> None:
@@ -1147,11 +1150,13 @@ _QUIET_EXACT_PATHS = frozenset(
         "/save-progress/effigies",
         "/save-progress/lists",
         "/save-progress/dungeons",
+        "/save-progress/bases",
         "/direction-arrow/state",
         "/game-marker/state",
         "/mouse-loop/state",
         "/arena/status",
         "/autoloop/status",
+        "/hatchery/status",
         "/map-tile",
         "/map-icon",
     }
@@ -1355,6 +1360,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, read_dungeon_progress())
             return
 
+        if parsed.path == "/save-progress/bases":
+            self._json(200, read_base_pals())
+            return
+
         if parsed.path == "/direction-arrow/state":
             self._json(200, {"ok": True, **direction_arrow.snapshot()})
             return
@@ -1391,6 +1400,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(503, {"ok": False, "error": "Auto Loop indisponível"})
                 return
             self._json(200, {"ok": True, **autoloop_controller.snapshot()})
+            return
+
+        if parsed.path == "/hatchery/status":
+            if hatchery_controller is None:
+                self._json(503, {"ok": False, "error": "Hatchery collect unavailable"})
+                return
+            self._json(200, {"ok": True, **hatchery_controller.snapshot()})
             return
 
         if parsed.path.startswith("/health") or parsed.path.startswith("/state"):
@@ -1543,7 +1559,7 @@ class Handler(BaseHTTPRequestHandler):
                 ocr_busy = ocr_state["status"] in ("selecting", "reading")
             if busy or ocr_busy or game_marker_controller.active or (
                 autoloop_controller is not None and autoloop_controller.busy
-            ):
+            ) or (hatchery_controller is not None and hatchery_controller.busy):
                 self._json(409, {"ok": False, "error": "OCR or game marker automation is active"})
                 return
             confirm = not bool(body.get("dryRun", False))
@@ -1603,7 +1619,7 @@ class Handler(BaseHTTPRequestHandler):
                 ocr_busy = ocr_state["status"] in ("selecting", "reading")
             if gm_busy or ocr_busy or (mouse_loop_controller and mouse_loop_controller.active) or (
                 autoloop_controller is not None and autoloop_controller.busy
-            ):
+            ) or (hatchery_controller is not None and hatchery_controller.busy):
                 self._json(409, {"ok": False, "error": "Outra automa??o j? est? ativa"})
                 return
             try:
@@ -1637,7 +1653,9 @@ class Handler(BaseHTTPRequestHandler):
                 gm_busy = bool(game_marker_state["active"])
             with ocr_lock:
                 ocr_busy = ocr_state["status"] in ("selecting", "reading")
-            if gm_busy or ocr_busy or (mouse_loop_controller and mouse_loop_controller.active):
+            if gm_busy or ocr_busy or (mouse_loop_controller and mouse_loop_controller.active) or (
+                hatchery_controller is not None and hatchery_controller.busy
+            ):
                 self._json(409, {"ok": False, "error": "Outra automação já está ativa"})
                 return
             try:
@@ -1647,6 +1665,43 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(409 if busy else 400, {"ok": False, "error": str(exc)})
                 return
             self._json(200, {"ok": True, "status": "running"})
+            return
+
+        if self.path.startswith("/hatchery/start"):
+            if hatchery_controller is None:
+                self._json(503, {"ok": False, "error": "Hatchery collect unavailable"})
+                return
+            try:
+                timeout = max(0.0, min(3600.0, float(body.get("timeoutSeconds", DEFAULT_TIMEOUT))))
+            except (TypeError, ValueError):
+                self._json(400, {"ok": False, "error": "Invalid timeout"})
+                return
+            with game_marker_lock:
+                gm_busy = bool(game_marker_state["active"])
+            with ocr_lock:
+                ocr_busy = ocr_state["status"] in ("selecting", "reading")
+            if (
+                gm_busy
+                or ocr_busy
+                or (mouse_loop_controller and mouse_loop_controller.active)
+                or (autoloop_controller is not None and autoloop_controller.busy)
+                or (arena_controller is not None and arena_controller.busy)
+            ):
+                self._json(409, {"ok": False, "error": "Another automation is already active"})
+                return
+            try:
+                hatchery_controller.start(timeout)
+            except AutoLoopError as exc:
+                busy = "already active" in str(exc)
+                self._json(409 if busy else 400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, "status": "running"})
+            return
+
+        if self.path.startswith("/hatchery/stop"):
+            if hatchery_controller is not None:
+                hatchery_controller.stop()
+            self._json(200, {"ok": True, "status": "stopping"})
             return
 
         if self.path.startswith("/autoloop/stop"):
@@ -1696,7 +1751,7 @@ class Handler(BaseHTTPRequestHandler):
                 ocr_busy = ocr_state["status"] in ("selecting", "reading")
             if gm_busy or ocr_busy or mouse_loop_controller.active or (
                 autoloop_controller is not None and autoloop_controller.busy
-            ):
+            ) or (hatchery_controller is not None and hatchery_controller.busy):
                 self._json(409, {"ok": False, "error": "Another automation is already active"})
                 return
             update_mouse_loop_state(
@@ -1816,7 +1871,7 @@ def _warmup_ocr() -> None:
 
 
 def main() -> None:
-    global overlay, ocr_selector, game_marker_controller, mouse_loop_controller, autoloop_controller, arena_controller
+    global overlay, ocr_selector, game_marker_controller, mouse_loop_controller, autoloop_controller, arena_controller, hatchery_controller
     try:
         autoloop_controller = AutoLoop()
     except Exception as exc:
@@ -1825,6 +1880,10 @@ def main() -> None:
         arena_controller = ArenaLoop()
     except Exception as exc:
         print(f"Arena Loop init skipped: {exc}", flush=True)
+    try:
+        hatchery_controller = HatcheryCollect()
+    except Exception as exc:
+        print(f"Hatchery collect init skipped: {exc}", flush=True)
     try:
         overlay = HudTooltip()
         ocr_selector = OcrSelector(overlay.root)

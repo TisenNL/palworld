@@ -15,8 +15,10 @@ import { progressSchema, type ProgressPayload } from '@/types/progress'
 import {
   arenaLoopStateSchema,
   autoLoopStateSchema,
+  hatcheryCollectStateSchema,
   collectedEffigiesSchema,
   collectedListsSchema,
+  basePalsStateSchema,
   dungeonPortalsSchema,
   directionArrowStateSchema,
   liveEggsStateSchema,
@@ -29,8 +31,10 @@ import {
   playerPositionStateSchema,
   type ArenaLoopState,
   type AutoLoopState,
+  type HatcheryCollectState,
   type CollectedEffigiesState,
   type CollectedListsState,
+  type BasePalsState,
   type DungeonPortalsState,
   type DirectionArrowState,
   type DirectionTarget,
@@ -154,6 +158,8 @@ export const api = {
     json('/save-progress/lists', collectedListsSchema, { cache: 'no-store' }),
   getDungeonPortals: (): Promise<DungeonPortalsState> =>
     json('/save-progress/dungeons', dungeonPortalsSchema, { cache: 'no-store' }),
+  getBasePals: (): Promise<BasePalsState> =>
+    json('/save-progress/bases', basePalsStateSchema, { cache: 'no-store' }),
   startDirectionArrow: (
     target: DirectionTarget,
     stopOnArrival: boolean,
@@ -210,6 +216,14 @@ export const api = {
   },
   getAutoLoopState: (): Promise<AutoLoopState> =>
     json('/autoloop/status', autoLoopStateSchema, { cache: 'no-store' }),
+  startHatcheryCollect: async (): Promise<void> => {
+    await request('/hatchery/start', { method: 'POST' })
+  },
+  stopHatcheryCollect: async (): Promise<void> => {
+    await request('/hatchery/stop', { method: 'POST' })
+  },
+  getHatcheryCollectState: (): Promise<HatcheryCollectState> =>
+    json('/hatchery/status', hatcheryCollectStateSchema, { cache: 'no-store' }),
   startArenaLoop: async (config: Record<string, unknown>): Promise<void> => {
     await request('/arena/start', {
       method: 'POST',

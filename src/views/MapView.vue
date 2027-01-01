@@ -10,6 +10,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ArenaLoopPanel from '@/components/map/ArenaLoopPanel.vue'
 import AutoLoopPanel from '@/components/map/AutoLoopPanel.vue'
+import HatcheryCollectPanel from '@/components/map/HatcheryCollectPanel.vue'
 import LeafletMapView from '@/components/map/LeafletMapView.vue'
 import { useChecklistStore } from '@/stores/checklist'
 import { useListGuideStore } from '@/stores/listGuide'
@@ -874,6 +875,7 @@ async function toggleMouseLoop() {
             </div>
 
             <AutoLoopPanel />
+            <HatcheryCollectPanel />
             <ArenaLoopPanel />
 
             <!-- Mark selected marker(s) in game -->

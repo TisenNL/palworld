@@ -16,6 +16,7 @@ const items = [
   { route: '/breeding', label: 'Breeding', icon: 'pi pi-sitemap' },
   { route: '/base-boost', label: 'Base Boost', icon: 'pi pi-star' },
   { route: '/item-crafter', label: 'Item Crafter', icon: 'pi pi-hammer' },
+  { route: '/pal-condenser', label: 'Pal Condenser', icon: 'pi pi-star' },
 ]
 
 const isActive = (path: string): boolean => route.path === path || route.path.startsWith(`${path}/`)

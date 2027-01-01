@@ -5,7 +5,7 @@
  * Usage:
  *   node scripts/fetch-recipes.mjs [Item_Slug ...] [--refresh]
  *
- *   Item_Slug   Root items to expand (default: AI_Core). Slugs are the paldb
+ *   Item_Slug   Root items to expand (default: the main complex crafts). Slugs are the paldb
  *               page names, e.g. AI_Core, Computer, Soralite_Ingot.
  *   --refresh   Ignore the HTML cache in .cache/paldb and refetch everything.
  *
@@ -42,7 +42,42 @@ const REPO_ROOT = resolve(SCRIPT_DIR, '..')
 const BASE_URL = 'https://paldb.cc/en/'
 const CACHE_DIR = resolve(REPO_ROOT, '.cache/paldb')
 const OUT_FILE = resolve(REPO_ROOT, 'src/data/recipes.json')
-const DEFAULT_ROOTS = ['AI_Core']
+const DEFAULT_ROOTS = [
+  'AI_Core',
+  'Ancient_Workbench',
+  'Ancient_Armor',
+  'Ancient_Helm',
+  'Ancient_Shield',
+  'Laser_Sword',
+  'Mechanical_Bow',
+  'Plasma_Rifle',
+  'Beam_Scatter',
+  'Drone_Launcher',
+  'Plasma_Cannon',
+  'Charge_Rifle',
+  'Laser_Rifle',
+  'Energy_Shotgun',
+  'Heavy_Assault_Rifle',
+  'Combat_SMG',
+  'Prototype_Shotgun',
+  'Overheat_Rifle',
+  'Multi_Guided_Missile_Launcher',
+  'Meteor_Launcher',
+  'Laser_Gatling_Gun',
+  'Tactical_Grenade_Launcher',
+  'Hexolite_Armor',
+  'Lightweight_Hexolite_Armor',
+  'Heat_Resistant_Hexolite_Armor',
+  'Cold_Resistant_Hexolite_Armor',
+  'Advanced_Shield',
+  'Ancient_Sphere',
+  'Sol_Sphere',
+  'Ultimate_Sphere',
+  'Exotic_Sphere',
+  'Advanced_Workshop',
+  'Production_Assembly_Line_II',
+  'Weapon_Assembly_Line_II',
+]
 const REQUEST_DELAY_MS = 400
 const MAX_PAGES = 500
 
@@ -151,7 +186,7 @@ function parseItemPage(html) {
   for (const chunk of block.split('<tr>').slice(1)) {
     const cells = chunk.split('<td>')
     if (cells.length < 3) continue // header row uses <th>, not <td>
-    const product = parseProduct(cells[2])
+    const product = parseProduct(cells[2], header)
     if (!product) continue
     const ingredients = []
     for (const match of cells[1].matchAll(LINK_QTY_RE)) {
@@ -189,10 +224,17 @@ function extractIcon(html, slug) {
 }
 
 /** Product cell: item link + produced quantity. Null when unparseable. */
-function parseProduct(text) {
+function parseProduct(text, header) {
   const match = LINK_QTY_ONE_RE.exec(text)
-  if (!match || !SLUG_RE.test(match[1])) return null
-  return { slug: match[1], name: match[2].trim(), qty: Number(match[3]) }
+  if (match && SLUG_RE.test(match[1])) {
+    return { slug: match[1], name: match[2].trim(), qty: Number(match[3]) }
+  }
+  // Buildings list the product as plain text, with no item link or quantity.
+  const plain = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  if (header && plain === header.name) {
+    return { slug: header.slug, name: header.name, qty: 1 }
+  }
+  return null
 }
 
 // ─── Walk ────────────────────────────────────────────────────────────────────

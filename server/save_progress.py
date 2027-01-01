@@ -394,6 +394,18 @@ def _list_flag_key(flag: str, catalog_key: str) -> str:
     return flag.strip()
 
 
+def _catalog_item_id(lookup: dict[str, str], flag: str, catalog_key: str) -> str | None:
+    key = _list_flag_key(flag, catalog_key)
+    item_id = lookup.get(key)
+    if item_id:
+        return item_id
+    folded = key.casefold()
+    for catalog_flag, catalog_id in lookup.items():
+        if catalog_flag.casefold() == folded:
+            return catalog_id
+    return None
+
+
 def read_list_progress(save_root: Optional[Path] = None) -> dict:
     root = save_root or _save_root()
     player = _newest_player_save(root) if root.is_dir() else None
@@ -420,7 +432,7 @@ def read_list_progress(save_root: Optional[Path] = None) -> dict:
                 flags = maps[flag_name]
             lookup = catalog.get(catalog_key, {})
             for flag in flags:
-                item_id = lookup.get(_list_flag_key(flag, catalog_key))
+                item_id = _catalog_item_id(lookup, flag, catalog_key)
                 if item_id and item_id not in seen[category]:
                     seen[category].add(item_id)
                     checks[category].append(item_id)

@@ -36,6 +36,11 @@ export const router = createRouter({
       component: () => import('@/views/BaseBoostView.vue'),
     },
     {
+      path: '/pal-condenser',
+      name: 'pal-condenser',
+      component: () => import('@/views/PalCondenserView.vue'),
+    },
+    {
       path: '/item-crafter',
       name: 'item-crafter',
       component: () => import('@/views/ItemCrafterView.vue'),

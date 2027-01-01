@@ -231,6 +231,18 @@ class SaveProgressTest(unittest.TestCase):
         self.assertEqual([], state["checks"]["dungeons"])
         self.assertEqual(7, state["matched"])
 
+    def test_marks_serial_borrower_pinch_when_flag_case_differs(self):
+        gvas = _lists_gvas({
+            "RelicObtainForInstanceFlag": [("A" * 32, False)],
+            "NormalBossDefeatFlag": [("BOSS_Police_Old", True)],
+        })
+        with tempfile.TemporaryDirectory() as folder:
+            player = Path(folder) / "1" / "world" / "Players"
+            player.mkdir(parents=True)
+            (player / "0001.sav").write_bytes(_plz(gvas))
+            state = read_list_progress(Path(folder))
+        self.assertEqual(["bounty-serial-borrower-pinch-57"], state["checks"]["bounties"])
+
     def test_marks_eye_of_cthulhu_from_capture_count(self):
         gvas = _lists_gvas({
             "RelicObtainForInstanceFlag": [("A" * 32, False)],

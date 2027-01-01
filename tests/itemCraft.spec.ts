@@ -16,8 +16,13 @@ describe('recipes data file', () => {
   const book = loadRecipeBook(rawRecipes)
 
   it('declares its root keys so new items show up in the dropdown', () => {
-    expect(listRootKeys(book)).toEqual(['ai-core'])
+    const roots = listRootKeys(book)
+    expect(roots[0]).toBe('ai-core')
+    expect(roots.length).toBeGreaterThan(1)
     expect(book.entries.get('ai-core')?.name).toBe('AI Core')
+    for (const key of roots) {
+      expect(book.entries.get(key)?.ingredients.length).toBeGreaterThan(0)
+    }
   })
 
   it('matches the documented first level of the AI Core recipe (per unit)', () => {
@@ -235,7 +240,8 @@ describe('item crafter store', () => {
 
   it('preselects the first root and exposes searchable options', () => {
     const store = useItemCrafterStore()
-    expect(store.options).toEqual([{ key: 'ai-core', label: 'AI Core' }])
+    expect(store.options[0]).toEqual({ key: 'ai-core', label: 'AI Core' })
+    expect(store.options.length).toBeGreaterThan(1)
     expect(store.itemKey).toBe('ai-core')
     expect(store.plan?.rootName).toBe('AI Core')
   })

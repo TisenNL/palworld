@@ -24,8 +24,8 @@ import {
 } from '@/types/progress'
 import type { CollectedListsState } from '@/types/server'
 
-// Set the desired number of columns
-const COLS_PER_ROW = 5
+const ROW_SIZE = 52
+const MIN_CARD_WIDTH = 248
 
 const checklist = useChecklistStore()
 const preferences = usePreferencesStore()
@@ -38,6 +38,9 @@ const query = ref('')
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const scroller = ref<InstanceType<typeof VirtualScroller> | null>(null)
+const listContent = ref<HTMLElement | null>(null)
+const colsPerRow = ref(6)
+let colsObserver: ResizeObserver | undefined
 const saveProgress = ref<CollectedListsState | null>(null)
 const saveProgressError = ref('')
 let saveSyncing = false
@@ -113,8 +116,8 @@ const filtered = computed(() => {
 const chunkedFiltered = computed(() => {
   const chunks = []
   const items = filtered.value
-  for (let i = 0; i < items.length; i += COLS_PER_ROW) {
-    chunks.push(items.slice(i, i + COLS_PER_ROW))
+  for (let i = 0; i < items.length; i += colsPerRow.value) {
+    chunks.push(items.slice(i, i + colsPerRow.value))
   }
   return chunks
 })
@@ -171,6 +174,12 @@ const saveProgressText = computed(() => {
 
 const itemLabel = (item: (typeof filtered.value)[number]): string => {
   return item.name ?? `${item.type ?? item.layerLabel}${item.n ? ` #${item.n}` : ''}`
+}
+
+function updateCols(): void {
+  const width = listContent.value?.clientWidth ?? 0
+  if (width <= 0) return
+  colsPerRow.value = Math.max(3, Math.min(6, Math.floor((width - 16) / MIN_CARD_WIDTH)))
 }
 
 function syncGuideScope(): void {
@@ -264,7 +273,7 @@ async function focusRouteItem(): Promise<void> {
   await nextTick()
   const index = filtered.value.findIndex((item) => item.uid === target)
   if (index >= 0) {
-    const rowIndex = Math.floor(index / COLS_PER_ROW)
+    const rowIndex = Math.floor(index / colsPerRow.value)
     scroller.value?.scrollToIndex(rowIndex, 'smooth')
   }
 }
@@ -308,8 +317,14 @@ onMounted(() => {
   startSaveSync()
   syncGuideScope()
   if (guide.active) server.startPlayerPositionPolling()
+  updateCols()
+  if (listContent.value) {
+    colsObserver = new ResizeObserver(() => updateCols())
+    colsObserver.observe(listContent.value)
+  }
 })
 onBeforeUnmount(() => {
+  colsObserver?.disconnect()
   stopSaveSync()
   server.releasePlayerPositionPollingIfIdle(guide.active)
 })
@@ -327,7 +342,7 @@ watch(
     const index = filtered.value.findIndex((item) => item.uid === uid)
     if (index < 0) return
     void nextTick().then(() => {
-      scroller.value?.scrollToIndex(Math.floor(index / COLS_PER_ROW), 'smooth')
+      scroller.value?.scrollToIndex(Math.floor(index / colsPerRow.value), 'smooth')
     })
   },
 )
@@ -462,11 +477,10 @@ watch(readSave, (enabled) => {
       />
     </button>
 
-    <section class="content-pane list-content">
+    <section ref="listContent" class="content-pane list-content">
       <header class="dashboard-header">
         <div class="header-main">
           <h1 class="view-title">Progress Lists</h1>
-          <p class="view-subtitle">Manage your achievements and sync coordinates with the map.</p>
           <label class="save-read-option">
             <input v-model="readSave" type="checkbox" />
             Read progress from save
@@ -485,7 +499,7 @@ watch(readSave, (enabled) => {
 
         <div class="stats-row">
           <div class="stat-card">
-            <span class="stat-label">Overall Progress</span>
+            <span class="stat-label">Overall</span>
             <div class="stat-value">
               <strong>{{ Math.round(progress) }}%</strong>
               <small>{{ doneCount }} / {{ checklist.entries.length }}</small>
@@ -494,10 +508,10 @@ watch(readSave, (enabled) => {
           </div>
 
           <div class="stat-card compact">
-            <span class="stat-label">Current Filter</span>
+            <span class="stat-label">Filter</span>
             <div class="stat-value">
               <strong>{{ visibleDoneCount }} / {{ filtered.length }}</strong>
-              <small>Completed</small>
+              <small>done</small>
             </div>
           </div>
         </div>
@@ -507,11 +521,11 @@ watch(readSave, (enabled) => {
         <VirtualScroller
           ref="scroller"
           :items="chunkedFiltered"
-          :item-size="88"
+          :item-size="ROW_SIZE"
           class="list-scroller"
         >
           <template #item="{ item: row }">
-            <div class="card-row" :style="{ '--cols': COLS_PER_ROW }">
+            <div class="card-row" :style="{ '--cols': colsPerRow }">
               <div
                 v-for="item in row"
                 :key="item.uid"
@@ -521,6 +535,7 @@ watch(readSave, (enabled) => {
                   locked: saveLocked(item.storage),
                   guiding: guide.targetUid === item.uid,
                 }"
+                :title="`${itemLabel(item)} · ${item.layerLabel} · ${item.x}, ${item.y}`"
                 @click="toggleItem(item.storage, item.id)"
               >
                 <div class="card-left">
@@ -531,7 +546,15 @@ watch(readSave, (enabled) => {
                     @click.stop
                     @update:model-value="toggleItem(item.storage, item.id, Boolean($event))"
                   />
-                  <span class="row-color" :style="{ background: item.color }" />
+                  <img
+                    v-if="item.icon"
+                    class="entry-icon"
+                    :src="item.icon"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span v-else class="row-color" :style="{ background: item.color }" />
                 </div>
 
                 <div class="card-body">
@@ -539,12 +562,9 @@ watch(readSave, (enabled) => {
                     <strong class="item-title">{{ itemLabel(item) }}</strong>
                     <span v-if="item.tag" class="tag-badge">{{ item.tag }}</span>
                   </div>
-
                   <div class="card-meta-row">
-                    <span class="layer-badge">{{ item.layerLabel }}</span>
-                    <small class="coords-text">
-                      <i class="pi pi-map-marker" /> {{ item.x }}, {{ item.y }}
-                    </small>
+                    <span v-if="!layerId" class="layer-badge">{{ item.layerLabel }}</span>
+                    <small class="coords-text">{{ item.x }}, {{ item.y }}</small>
                   </div>
                 </div>
 
@@ -562,9 +582,8 @@ watch(readSave, (enabled) => {
                 </div>
               </div>
 
-              <!-- Invisible spacers to maintain grid alignment on the last row -->
               <div
-                v-for="i in COLS_PER_ROW - row.length"
+                v-for="i in colsPerRow - row.length"
                 :key="'empty-' + i"
                 class="checklist-card empty-spacer"
               />
@@ -608,42 +627,44 @@ watch(readSave, (enabled) => {
   width: 100% !important;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 22px;
+  gap: 8px;
+  padding: 8px 10px;
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .dashboard-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
   background: color-mix(in srgb, var(--surface-card, #1e1e2d) 60%, transparent);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-  border-radius: 12px;
-  padding: 16px 20px;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.header-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
 }
 
 .header-main .view-title {
   margin: 0;
-  font-size: 1.5rem;
+  font-size: 1.05rem;
   font-weight: 700;
-}
-
-.header-main .view-subtitle {
-  margin: 4px 0 0 0;
-  color: var(--muted, #8888aa);
-  font-size: 0.85rem;
 }
 
 .save-read-option {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 8px 0 0;
+  gap: 6px;
+  margin: 0;
   color: #c8c8dd;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
@@ -654,34 +675,35 @@ watch(readSave, (enabled) => {
 }
 
 .save-progress-status {
-  margin: 6px 0 0;
+  margin: 0;
   color: #7777aa;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
 }
 
 .stats-row {
   display: flex;
-  gap: 12px;
-  align-items: center;
+  gap: 8px;
+  align-items: stretch;
+  flex-shrink: 0;
 }
 
 .stat-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   background: color-mix(in srgb, var(--accent, #6c5ce7) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent, #6c5ce7) 25%, transparent);
   border-radius: 8px;
-  padding: 10px 14px;
-  min-width: 200px;
+  padding: 5px 8px;
+  min-width: 132px;
 }
 
 .stat-card.compact {
-  min-width: 130px;
+  min-width: 96px;
 }
 
 .stat-label {
-  font-size: 0.72rem;
+  font-size: 0.65rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted, #8888aa);
@@ -692,21 +714,22 @@ watch(readSave, (enabled) => {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 8px;
 }
 
 .stat-value strong {
-  font-size: 1.15rem;
+  font-size: 0.95rem;
   font-weight: 800;
 }
 
 .stat-value small {
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   color: var(--muted, #8888aa);
 }
 
 .custom-progress {
-  height: 6px !important;
-  margin-top: 4px;
+  height: 4px !important;
+  margin-top: 2px;
 }
 
 .grid-scroller-wrapper {
@@ -729,30 +752,29 @@ watch(readSave, (enabled) => {
 .card-row {
   display: grid;
   grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr));
-  align-items: stretch; /* Garante que todas as colunas da linha sigam a altura do maior card */
-  gap: 10px;
-  padding: 6px 14px;
-  min-height: 82px;
-  height: auto;
+  align-items: stretch;
+  gap: 6px;
+  padding: 3px 8px;
+  height: 52px;
   width: 100%;
   box-sizing: border-box;
 }
 
-/* Each card fills 100% of its Grid cell height and width */
 .checklist-card {
   width: 100%;
-  height: 100%; /* Estica o card para ocupar toda a altura da linha da grid */
+  height: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  min-height: 72px;
+  gap: 6px;
+  padding: 3px 6px;
   background: color-mix(in srgb, var(--surface-card, #181824) 80%, transparent);
   border: 1px solid var(--border, rgba(255, 255, 255, 0.07));
-  border-radius: 10px;
+  border-radius: 8px;
   cursor: pointer;
-  transition: all 160ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
   position: relative;
   overflow: hidden;
   box-sizing: border-box;
@@ -771,8 +793,6 @@ watch(readSave, (enabled) => {
 
 .checklist-card:hover {
   border-color: color-mix(in srgb, var(--accent, #6c5ce7) 50%, transparent);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
   background: color-mix(in srgb, var(--surface-card, #1e1e2f) 95%, transparent);
 }
 
@@ -790,7 +810,20 @@ watch(readSave, (enabled) => {
 .card-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.checklist-card :deep(.p-checkbox),
+.checklist-card :deep(.p-checkbox-box) {
+  width: 16px;
+  height: 16px;
+}
+
+.entry-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
   flex-shrink: 0;
 }
 
@@ -798,56 +831,50 @@ watch(readSave, (enabled) => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
+  gap: 1px;
   min-width: 0;
   flex: 1;
 }
 
-.card-title-row {
+.card-title-row,
+.card-meta-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .item-title {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  white-space: normal;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   line-height: 1.2;
+  min-width: 0;
 }
 
 .tag-badge {
-  font-size: 0.65rem;
+  font-size: 0.62rem;
   padding: 1px 5px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--accent, #6c5ce7) 20%, transparent);
   color: var(--accent, #a29bfe);
   white-space: nowrap;
-  align-self: flex-start;
-}
-
-.card-meta-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
+  flex-shrink: 0;
 }
 
 .layer-badge {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   color: var(--muted, #a0a0c0);
-  white-space: normal;
-  word-break: break-word;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .coords-text {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   color: var(--muted, #7777aa);
-  display: flex;
-  align-items: center;
-  gap: 3px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -858,6 +885,9 @@ watch(readSave, (enabled) => {
 }
 
 .map-btn {
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
   opacity: 0.7;
   transition: opacity 140ms;
 }
@@ -960,8 +990,8 @@ watch(readSave, (enabled) => {
     align-items: stretch;
   }
 
-  .stats-row {
-    flex-direction: column;
+  .stat-card {
+    min-width: 0;
   }
 }
 </style>

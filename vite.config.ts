@@ -21,6 +21,7 @@ const helperRoutes = [
   '/mouse-loop',
   '/autoloop',
   '/arena',
+  '/hatchery',
   '/map-tile',
   '/map-icon',
 ]
