@@ -5,11 +5,6 @@ import { useHatcheryCollectStore } from '@/stores/hatcheryCollect'
 
 const hatchery = useHatcheryCollectStore()
 
-const statusText = computed(() => {
-  if (hatchery.paused) return 'Paused'
-  return hatchery.running ? 'Watching' : 'Stopped'
-})
-
 const readyText = computed(() => {
   const complete = hatchery.state?.complete ?? 0
   return `${complete}/10 Incubation Complete`
@@ -21,7 +16,6 @@ onBeforeUnmount(() => hatchery.stopPolling())
 
 <template>
   <div class="hatchery">
-    <div class="tools-section-label">Hatchery Collect · {{ statusText }}</div>
     <div v-if="hatchery.error || hatchery.state?.status === 'error'" class="hatchery__alert">
       {{ hatchery.error || hatchery.state?.error }}
     </div>
@@ -46,6 +40,10 @@ onBeforeUnmount(() => hatchery.stopPolling())
 </template>
 
 <style scoped>
+.hatchery {
+  display: grid;
+  gap: 8px;
+}
 .hatchery__info {
   font-size: 0.75rem;
   line-height: 1.4;

@@ -177,9 +177,21 @@ class HatcheryCollect(AutoLoop):
         sy = height / max(1, image.height)
         return items, (left, top, right, bottom), sx, sy
 
+    def _checkpoint(self) -> float:
+        """Keep watching while Palworld is on another screen; abort only on stop/F10."""
+        if self._stop.is_set() or self._f10_pressed():
+            self._stop.set()
+            raise AutoLoopStopped()
+        return 0.0
+
+    def _focus_for_click(self) -> None:
+        if not self.game_input.focus_game():
+            raise AutoLoopError("Palworld window not found or not focused")
+
     def _click_point(self, point: tuple[float, float], rect: tuple[int, int, int, int], sx: float, sy: float) -> None:
         left, top, _right, _bottom = rect
         self._checkpoint()
+        self._focus_for_click()
         self.game_input.move_cursor(int(left + point[0] * sx), int(top + point[1] * sy))
         self._wait(0.08)
         self._press_left(CLICK_HOLD)
@@ -210,6 +222,7 @@ class HatcheryCollect(AutoLoop):
         return close_button_visible(self._close_crop())
 
     def _click_close(self) -> None:
+        self._focus_for_click()
         self._click_fraction(*CLOSE_CLICK)
 
     def _wait_and_click_close(self) -> None:

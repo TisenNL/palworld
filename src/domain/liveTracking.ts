@@ -131,6 +131,24 @@ export function liveTrackLabel(item: { name: string; distanceMeters: number }): 
   return `${item.name} · ${item.distanceMeters.toFixed(0)} m`
 }
 
+function nearestPal(pals: LivePal[]): LivePal | null {
+  if (!pals.length) return null
+  return pals.reduce((best, pal) => (pal.distanceMeters < best.distanceMeters ? pal : best))
+}
+
+export function isMimogPal(pal: Pick<LivePal, 'palId' | 'name'>): boolean {
+  const palId = pal.palId.replace(/^BOSS_/i, '')
+  return palId === 'MimicDog' || pal.name === 'Mimog' || pal.name.startsWith('Mimog ')
+}
+
+export function priorityLiveTarget(pals: LivePal[]): LivePal | null {
+  const wild = pals.filter((pal) => pal.wild)
+  return (
+    nearestPal(wild.filter((pal) => pal.lucky)) ??
+    nearestPal(wild.filter((pal) => pal.predator || isMimogPal(pal)))
+  )
+}
+
 export function liveItemIconUrl(itemId: string): string {
   if (!itemId) return ''
   const file =

@@ -142,3 +142,51 @@ class HatcheryCollectLoopTests(unittest.TestCase):
         self.assertGreaterEqual(snap["iterations"], 2)
         self.assertEqual(snap["status"], "stopped")
         self.assertGreaterEqual(len(clicks), 4)
+
+    def test_focuses_game_before_collect_and_close_clicks(self) -> None:
+        fake = _FakeInput()
+        focuses: list[str] = []
+
+        def focus_game() -> bool:
+            focuses.append("focus")
+            return True
+
+        fake.focus_game = focus_game  # type: ignore[method-assign]
+        loop = HatcheryCollect(fake)
+        with (
+            mock.patch.object(loop, "_window_rect", return_value=(0, 0, 100, 100)),
+            mock.patch.object(loop.game_input, "move_cursor"),
+            mock.patch.object(loop, "_press_left"),
+            mock.patch.object(loop, "_wait"),
+        ):
+            loop._click_point((10.0, 10.0), (0, 0, 100, 100), 1.0, 1.0)
+            loop._click_close()
+        self.assertEqual(focuses, ["focus", "focus"])
+
+    def test_keeps_watching_when_the_game_loses_focus(self) -> None:
+        fake = _FakeInput()
+        fake.game_is_foreground = lambda: False  # type: ignore[method-assign]
+        loop = HatcheryCollect(fake)
+        self.assertEqual(loop._checkpoint(), 0.0)
+        self.assertNotEqual(loop.snapshot().get("status"), "paused")
+
+    def test_refocuses_and_clicks_when_the_game_is_in_the_background(self) -> None:
+        fake = _FakeInput()
+        fake.game_is_foreground = lambda: False  # type: ignore[method-assign]
+        focuses: list[str] = []
+
+        def focus_game() -> bool:
+            focuses.append("focus")
+            return True
+
+        fake.focus_game = focus_game  # type: ignore[method-assign]
+        loop = HatcheryCollect(fake)
+        with (
+            mock.patch.object(loop, "_window_rect", return_value=(0, 0, 100, 100)),
+            mock.patch.object(loop.game_input, "move_cursor"),
+            mock.patch.object(loop, "_press_left"),
+            mock.patch.object(loop, "_wait"),
+        ):
+            loop._click_point((10.0, 10.0), (0, 0, 100, 100), 1.0, 1.0)
+            loop._click_close()
+        self.assertEqual(focuses, ["focus", "focus"])

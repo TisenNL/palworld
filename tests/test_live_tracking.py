@@ -10,6 +10,7 @@ from server.live_tracking import (
     item_label,
     live_track_actor_present,
     object_label,
+    pal_hp_alive,
     pal_id_from_class,
 )
 
@@ -38,6 +39,10 @@ class LiveTrackingHelpersTest(unittest.TestCase):
         self.assertTrue(is_wild_pal_controller("BP_MonsterAIController_Wild_C"))
         self.assertFalse(is_wild_pal_controller("BP_MonsterAIController_BaseCamp_C"))
         self.assertFalse(is_wild_pal_controller("BP_MonsterAIController_Otomo_C"))
+        self.assertFalse(is_wild_pal_controller(""))
+        self.assertTrue(pal_hp_alive((3290000).to_bytes(8, "little", signed=True)))
+        self.assertFalse(pal_hp_alive((0).to_bytes(8, "little", signed=True)))
+        self.assertFalse(pal_hp_alive(None))
 
     def test_labels_pals_and_objects(self):
         self.assertEqual(("Alpaca", False), pal_id_from_class("BP_Alpaca_Normal_C"))

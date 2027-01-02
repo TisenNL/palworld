@@ -5,6 +5,7 @@ import ProgressSpinner from 'primevue/progressspinner'
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 
 import AppShell from '@/components/layout/AppShell.vue'
+import { usePriorityPalArrow } from '@/composables/usePriorityPalArrow'
 import { useAppStore } from '@/stores/app'
 import { useChecklistStore } from '@/stores/checklist'
 import { usePreferencesStore } from '@/stores/preferences'
@@ -14,6 +15,7 @@ const app = useAppStore()
 const checklist = useChecklistStore()
 const preferences = usePreferencesStore()
 const server = useServerHudStore()
+usePriorityPalArrow()
 
 watch(
   preferences.values,

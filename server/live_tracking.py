@@ -56,6 +56,7 @@ SAVE_PARAMETER_OFFSET = 992
 SAVE_GENDER_OFFSET = 16
 SAVE_LEVEL_OFFSET = 32
 SAVE_RANK_OFFSET = 33
+SAVE_HP_OFFSET = 0x78
 SAVE_IS_RARE_OFFSET = 80
 SAVE_EQUIP_WAZA_OFFSET = 88
 SAVE_TALENT_HP_OFFSET = 128
@@ -345,6 +346,10 @@ def is_wild_pal_controller(class_name: str) -> bool:
     return class_name == WILD_CONTROLLER_CLASS
 
 
+def pal_hp_alive(raw: Optional[bytes]) -> bool:
+    return bool(raw) and len(raw) == 8 and struct.unpack("<q", raw)[0] > 0
+
+
 def _read_pal(memory: _Memory, actor: int, class_name: str, player: tuple[float, float, float]) -> Optional[dict]:
     parameter = memory.pointer(actor + PAL_PARAMETER_OFFSET)
     if not parameter or memory.class_name(parameter) != "PalCharacterParameterComponent":
@@ -358,9 +363,11 @@ def _read_pal(memory: _Memory, actor: int, class_name: str, player: tuple[float,
     if not individual or memory.class_name(individual) != "PalIndividualCharacterParameter":
         return None
     save = individual + SAVE_PARAMETER_OFFSET
+    if not pal_hp_alive(memory.read(save + SAVE_HP_OFFSET, 8)):
+        return None
     player_flag = memory.read(save + SAVE_IS_PLAYER_OFFSET, 1)
     owner = memory.read(save + SAVE_OWNER_OFFSET, 16)
-    if not player_flag or player_flag[0] or (owner and any(owner)):
+    if not player_flag or player_flag[0] or not owner or any(owner):
         return None
     character_id = memory.fname_at(save + SAVE_CHARACTER_ID_OFFSET) or ""
     pal_id, alpha = split_pal_id(character_id) if character_id else pal_id_from_class(class_name)
@@ -408,6 +415,7 @@ def _read_pal(memory: _Memory, actor: int, class_name: str, player: tuple[float,
         "name": pal_name if not labeled_alpha or pal_name.endswith(" Alpha") else f"{pal_name} Alpha",
         "alpha": alpha or labeled_alpha,
         "lucky": rare,
+        "wild": True,
         "predator": predator,
         "gender": gender,
         "level": level,
@@ -585,8 +593,18 @@ def live_track_actor_present(actor_id: str, class_name: str = "") -> dict:
             for actor in _actors(memory, level):
                 if _actor_id(memory, actor) != actor_id:
                     continue
-                if class_name and (memory.class_name(actor) or "") != class_name:
+                actor_class = memory.class_name(actor) or ""
+                if class_name and actor_class != class_name:
                     return {"ok": True, "present": False, "error": ""}
+                if not class_name:
+                    actor_ref = _read_local_player_actor_address(world, session.read_memory)
+                    player = (
+                        _read_player_position_from_memory(actor_ref, session.read_memory)
+                        if actor_ref
+                        else None
+                    )
+                    if _read_pal(memory, actor, actor_class, player or (0.0, 0.0, 0.0)) is None:
+                        return {"ok": True, "present": False, "error": ""}
                 return {"ok": True, "present": True, "error": ""}
         return {"ok": True, "present": False, "error": ""}
     except (OSError, struct.error, ValueError) as exc:

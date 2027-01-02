@@ -25,6 +25,7 @@ function makeMarker(overrides: Partial<Marker> = {}): Marker {
 describe('opggMap multi-select (batch mark queue)', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    localStorage.clear()
     vi.unstubAllGlobals()
   })
 
@@ -157,10 +158,20 @@ describe('opggMap multi-select (batch mark queue)', () => {
 
     store.resetFilters()
     expect(store.visibleTypes.size).toBe(0)
+    expect(localStorage.getItem('palworld:map:visible-types')).toBe('[]')
     await store.setGroupVisible('enemies', true)
     await store.setGroupVisible('enemies', false)
     expect(store.isTypeVisible('FieldBoss')).toBe(false)
     expect(store.isTypeVisible('BossTower')).toBe(false)
+
+    store.toggleType('FastTravels')
+    store.toggleType('FieldBoss')
+    setActivePinia(createPinia())
+    const restored = useOpggMapStore()
+    expect(restored.isTypeVisible('FastTravels')).toBe(true)
+    expect(restored.isTypeVisible('FieldBoss')).toBe(true)
+    expect(restored.isTypeVisible('BossTower')).toBe(false)
+    store.resetFilters()
 
     await store.setZone('world-tree')
     expect(store.isTypeVisible('FieldBoss')).toBe(false)

@@ -20,13 +20,6 @@ const WAIT_FIELDS = [
   { key: 'afterHud', label: 'Post-HUD', title: 'Wait after HUD recognition, before key E (s)' },
 ] as const
 
-const statusText = computed(() => {
-  if (loop.paused) return 'Paused'
-  if (loop.running) return 'Running'
-  if (loop.calibrating) return 'Calibrating'
-  return 'Stopped'
-})
-
 const stepText = computed(() => {
   const s = loop.state
   if (!s || !loop.running || s.stepIndex < 0) return '—'
@@ -39,9 +32,13 @@ onBeforeUnmount(() => loop.stopPolling())
 
 <template>
   <div class="autoloop">
-    <div class="tools-section-label">Auto Loop · {{ statusText }}</div>
     <div class="autoloop__waits">
-      <label v-for="field in WAIT_FIELDS" :key="field.key" class="autoloop__field" :title="field.title">
+      <label
+        v-for="field in WAIT_FIELDS"
+        :key="field.key"
+        class="autoloop__field"
+        :title="field.title"
+      >
         {{ field.label }}
         <input
           v-model.number="loop.waits[field.key]"
@@ -101,6 +98,10 @@ onBeforeUnmount(() => loop.stopPolling())
 </template>
 
 <style scoped>
+.autoloop {
+  display: grid;
+  gap: 8px;
+}
 .autoloop__waits {
   display: grid;
   gap: 4px;

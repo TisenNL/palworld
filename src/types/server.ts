@@ -214,6 +214,7 @@ export const livePalSchema = z.object({
   name: z.string(),
   alpha: z.boolean(),
   lucky: z.boolean(),
+  wild: z.boolean().default(true),
   predator: z.boolean(),
   gender: z.string(),
   level: z.number().int(),

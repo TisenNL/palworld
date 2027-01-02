@@ -5,11 +5,6 @@ import { ARENA_RANKS, ARENA_WAIT_FIELDS, useArenaLoopStore } from '@/stores/aren
 
 const arena = useArenaLoopStore()
 
-const statusText = computed(() => {
-  if (arena.paused) return 'Paused'
-  return arena.running ? 'Running' : 'Stopped'
-})
-
 const stepText = computed(() => {
   const s = arena.state
   if (!s || !arena.running || s.stepIndex < 0) return '—'
@@ -24,7 +19,6 @@ onBeforeUnmount(() => arena.stopPolling())
 
 <template>
   <div class="arena">
-    <div class="tools-section-label">Arena Loop · {{ statusText }}</div>
     <div class="arena__group">
       <span class="arena__label">Ranks (rotates each fight)</span>
       <label v-for="rank in ARENA_RANKS" :key="rank" class="arena__check">
@@ -32,7 +26,9 @@ onBeforeUnmount(() => arena.stopPolling())
           type="checkbox"
           :checked="arena.config.ranks.includes(rank)"
           :disabled="arena.running"
-          @change="arena.toggleItem(arena.config.ranks, rank, ($event.target as HTMLInputElement).checked)"
+          @change="
+            arena.toggleItem(arena.config.ranks, rank, ($event.target as HTMLInputElement).checked)
+          "
         />
         {{ rank }}
       </label>
@@ -44,13 +40,20 @@ onBeforeUnmount(() => arena.stopPolling())
           type="checkbox"
           :checked="arena.config.pals.includes(n)"
           :disabled="arena.running"
-          @change="arena.toggleItem(arena.config.pals, n, ($event.target as HTMLInputElement).checked)"
+          @change="
+            arena.toggleItem(arena.config.pals, n, ($event.target as HTMLInputElement).checked)
+          "
         />
         {{ n }}
       </label>
     </div>
     <div class="arena__waits">
-      <label v-for="field in ARENA_WAIT_FIELDS" :key="field.key" class="arena__field" :title="field.title">
+      <label
+        v-for="field in ARENA_WAIT_FIELDS"
+        :key="field.key"
+        class="arena__field"
+        :title="field.title"
+      >
         {{ field.label }}
         <input
           v-model.number="arena.config[field.key]"
@@ -87,6 +90,10 @@ onBeforeUnmount(() => arena.stopPolling())
 </template>
 
 <style scoped>
+.arena {
+  display: grid;
+  gap: 8px;
+}
 .arena__group {
   display: flex;
   flex-wrap: wrap;

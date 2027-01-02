@@ -146,12 +146,14 @@ export const useServerHudStore = defineStore('serverHud', () => {
     void refreshHealth()
     timer = window.setInterval(() => void refreshHealth(), 3_000)
     startLiveEggPolling()
+    startLiveTrackingPolling()
   }
 
   function stopMonitoring(): void {
     window.clearInterval(timer)
     timer = undefined
     stopLiveEggPolling()
+    stopLiveTrackingPolling()
   }
 
   function stopGameMarkerPolling(): void {

@@ -13,6 +13,7 @@ import {
   liveItemIconUrl,
   liveTrackLabel,
   liveTreasureMark,
+  priorityLiveTarget,
   uniquePalOptions,
   type LiveTrackingTab,
 } from '@/domain/liveTracking'
@@ -159,6 +160,7 @@ async function stopTracking(): Promise<void> {
 
 async function syncTracking(): Promise<void> {
   if (tracking || tab.value === 'eggs') return
+  if (priorityLiveTarget(pals.value)) return
   const rows = tab.value === 'pals' ? visiblePals.value : objects.value
   if (trackNearest.value) {
     const nearest = rows[0]
@@ -253,7 +255,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopPresentPolling()
-  server.stopLiveTrackingPolling()
   server.stopDirectionArrowPolling()
 })
 </script>

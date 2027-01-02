@@ -41,6 +41,7 @@ const CHECKED_KEY = 'palworld:map:checked-collectibles'
 const DISTINCT_CHECKED_KEY = 'palworld:map:checked-collectibles:distinct'
 const CAMERA_KEY = 'palworld:map:camera'
 const HIDE_COLLECTED_EFFIGIES_KEY = 'palworld:map:hide-collected-effigies'
+const VISIBLE_TYPES_KEY = 'palworld:map:visible-types'
 
 // ── Checked item format (op.gg localStorage format) ──────────────────────────
 
@@ -154,6 +155,23 @@ function readHideCollectedEffigies(): boolean {
   }
 }
 
+function loadVisibleTypes(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VISIBLE_TYPES_KEY) ?? '[]') as unknown
+    return Array.isArray(raw) ? raw.filter((value): value is string => typeof value === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function persistVisibleTypes(types: Set<string>): void {
+  try {
+    localStorage.setItem(VISIBLE_TYPES_KEY, JSON.stringify([...types]))
+  } catch {
+    // storage cheio/bloqueado — os filtros ficam só em memória nesta sessão
+  }
+}
+
 function persistChecked(storageKey: string, checkedMap: Map<string, CheckedItem>): void {
   try {
     localStorage.setItem(storageKey, JSON.stringify([...checkedMap.values()]))
@@ -189,7 +207,7 @@ export const useOpggMapStore = defineStore('opggMap', () => {
   const error = ref('')
 
   /** Tipos visíveis. Vazio = nenhum ícone no mapa, o padrão ao abrir. */
-  const visibleTypes = reactive(new Set<string>())
+  const visibleTypes = reactive(new Set<string>(loadVisibleTypes()))
 
   /** Set of hidden groups (collapsed in sidebar but still tracked) */
   const expandedGroups = reactive(new Set<string>(GROUPS as unknown as string[]))
@@ -443,12 +461,14 @@ export const useOpggMapStore = defineStore('opggMap', () => {
   function toggleType(type: string): void {
     if (visibleTypes.has(type)) visibleTypes.delete(type)
     else visibleTypes.add(type)
+    persistVisibleTypes(visibleTypes)
   }
 
   /** Show only one specific type */
   function showOnlyType(type: string): void {
     visibleTypes.clear()
     visibleTypes.add(type)
+    persistVisibleTypes(visibleTypes)
   }
 
   function allFilterKeys(): Set<string> {
@@ -471,17 +491,21 @@ export const useOpggMapStore = defineStore('opggMap', () => {
     } else {
       for (const t of typesInGroup) visibleTypes.delete(t)
     }
+    persistVisibleTypes(visibleTypes)
   }
 
   async function setAllVisible(visible: boolean): Promise<void> {
     if (visible) await ensureAllZoneFilterKeys()
     visibleTypes.clear()
-    if (!visible) return
-    for (const key of allFilterKeys()) visibleTypes.add(key)
+    if (visible) {
+      for (const key of allFilterKeys()) visibleTypes.add(key)
+    }
+    persistVisibleTypes(visibleTypes)
   }
 
   function resetFilters(): void {
     visibleTypes.clear()
+    persistVisibleTypes(visibleTypes)
   }
 
   // ── Expanded groups ──────────────────────────────────────────────────────

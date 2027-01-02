@@ -8,9 +8,7 @@ import { useToast } from 'primevue/usetoast'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { useRoute } from 'vue-router'
-import ArenaLoopPanel from '@/components/map/ArenaLoopPanel.vue'
-import AutoLoopPanel from '@/components/map/AutoLoopPanel.vue'
-import HatcheryCollectPanel from '@/components/map/HatcheryCollectPanel.vue'
+import AutomationPanel from '@/components/map/AutomationPanel.vue'
 import LeafletMapView from '@/components/map/LeafletMapView.vue'
 import { useChecklistStore } from '@/stores/checklist'
 import { useListGuideStore } from '@/stores/listGuide'
@@ -47,7 +45,6 @@ const sidebarOpen = ref<boolean>(savedSidebarState !== null ? savedSidebarState 
 
 const coordsText        = ref('X / Y')
 const searchInput       = ref('')
-const mouseLoopSeconds  = ref(40)
 const markInGameRunning = ref(false)
 const spawnLocationsExpanded = ref(false)
 const spawnTab = ref<'pals' | 'humans'>('pals')
@@ -449,30 +446,6 @@ function flyToQueueItem(item: BatchQueueItem) {
   leafletRef.value?.centerIngame(item.x, item.y)
 }
 
-// ── Mouse loop ────────────────────────────────────────────────────────────
-async function toggleMouseLoop() {
-  if (!server.online) {
-    window.location.href = 'palchecklist://start'
-    toast.add({ severity: 'info', summary: 'Starting local helper',
-      detail: 'Wait a few seconds and try again.', life: 4000 })
-    return
-  }
-  try {
-    if (server.mouseLoopBusy) {
-      await server.stopMouseLoop()
-      toast.add({ severity: 'info', summary: 'Mouse loop stopped', life: 2500 })
-    } else {
-      const seconds = Math.max(1, Math.round(Number(mouseLoopSeconds.value) || 40))
-      mouseLoopSeconds.value = seconds
-      await server.startMouseLoop(seconds)
-      toast.add({ severity: 'success', summary: 'Mouse loop started',
-        detail: `Every ${seconds}s: focus Palworld, hold RMB, click MMB.`, life: 4500 })
-    }
-  } catch {
-    toast.add({ severity: 'error', summary: 'Mouse loop unavailable',
-      detail: server.error || 'Could not start.', life: 4000 })
-  }
-}
 </script>
 
 <template>
@@ -845,38 +818,7 @@ async function toggleMouseLoop() {
               </button>
             </div>
 
-            <!-- Mouse loop -->
-            <div class="tools-row">
-              <input
-                v-model.number="mouseLoopSeconds"
-                type="number"
-                class="coords-input"
-                :min="1" :max="3600"
-                :disabled="server.mouseLoopBusy"
-                aria-label="Mouse loop interval (seconds)"
-              />
-              <button
-                class="icon-btn"
-                :class="{ 'icon-btn--danger': server.mouseLoopBusy }"
-                type="button"
-                :title="server.mouseLoopBusy ? 'Stop mouse loop' : 'Start mouse loop'"
-                :aria-label="server.mouseLoopBusy ? 'Stop' : 'Start loop'"
-                @click="toggleMouseLoop"
-              >
-                <svg v-if="!server.mouseLoopBusy" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
-                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polygon points="6 3 20 12 6 21 6 3"/>
-                </svg>
-                <svg v-else xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
-                     fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect width="4" height="16" x="6" y="4"/><rect width="4" height="16" x="14" y="4"/>
-                </svg>
-              </button>
-            </div>
-
-            <AutoLoopPanel />
-            <HatcheryCollectPanel />
-            <ArenaLoopPanel />
+            <AutomationPanel />
 
             <!-- Mark selected marker(s) in game -->
             <div class="tools-section-label">{{ markButtonText }}</div>

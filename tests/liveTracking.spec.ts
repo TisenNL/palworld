@@ -5,6 +5,7 @@ import {
   filterLivePals,
   liveItemIconUrl,
   liveTreasureMark,
+  priorityLiveTarget,
   uniquePalOptions,
 } from '@/domain/liveTracking'
 import type { LivePal, LiveTrackObject } from '@/types/server'
@@ -13,6 +14,7 @@ function pal(partial: Partial<LivePal> & Pick<LivePal, 'id' | 'name' | 'palId'>)
   return {
     alpha: false,
     lucky: false,
+    wild: true,
     predator: false,
     gender: 'male',
     level: 10,
@@ -105,5 +107,48 @@ describe('live tracking filters', () => {
     expect(liveTreasureMark('Treasure Chest')).toBe('T')
     expect(liveTreasureMark('Junk Pile')).toBe('J')
     expect(liveTreasureMark('Salvage Site')).toBe('S')
+  })
+
+  it('aims lucky first, then Predator or Mimog', () => {
+    const mimog = pal({ id: 'm', name: 'Mimog', palId: 'MimicDog', distanceMeters: 8 })
+    const predator = pal({
+      id: 'p',
+      name: 'Blazamut',
+      palId: 'KingBahamut',
+      predator: true,
+      distanceMeters: 6,
+    })
+    const luckyFar = pal({
+      id: 'l',
+      name: 'Lamball',
+      palId: 'SheepBall',
+      lucky: true,
+      distanceMeters: 40,
+    })
+    const luckyNear = pal({
+      id: 'n',
+      name: 'Cattiva',
+      palId: 'PinkCat',
+      lucky: true,
+      distanceMeters: 12,
+    })
+    expect(priorityLiveTarget([mimog, predator, luckyFar, luckyNear])?.id).toBe('n')
+    expect(priorityLiveTarget([mimog, predator])?.id).toBe('p')
+    expect(priorityLiveTarget([mimog])?.id).toBe('m')
+    expect(priorityLiveTarget([predator])?.id).toBe('p')
+    expect(
+      priorityLiveTarget([
+        pal({ id: 'base-lucky', name: 'Lamball', palId: 'SheepBall', lucky: true, wild: false }),
+        pal({ id: 'base-mimog', name: 'Mimog', palId: 'MimicDog', wild: false }),
+        pal({
+          id: 'base-predator',
+          name: 'Blazamut',
+          palId: 'KingBahamut',
+          predator: true,
+          wild: false,
+        }),
+      ]),
+    ).toBeNull()
+    expect(priorityLiveTarget([pal({ id: 'x', name: 'Foxparks', palId: 'Kitsunebi' })])).toBeNull()
   })
 })
