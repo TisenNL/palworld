@@ -29,6 +29,10 @@ HATCHERY_OCR_MAX_WIDTH = 1600
 POLL_PAUSE = 0.8
 CLOSE_FIND_TIMEOUT = 20.0
 DEFAULT_TIMEOUT = 0.0  # 0 = watch until ready or stop
+# Close stays at the bottom center of the hatch result. Fractions of the game window.
+CLOSE_REGION = (0.41, 0.775, 0.59, 0.835)
+CLOSE_CLICK = (0.50, 0.805)
+CLOSE_GRAY_MIN = 0.35
 
 
 def _label_score_ok(score: float) -> bool:
@@ -64,6 +68,34 @@ def collect_point(items: list[tuple[str, float, float, float]]) -> Optional[tupl
 
 def close_point(items: list[tuple[str, float, float, float]]) -> Optional[tuple[float, float]]:
     return pick_match(items, (CLOSE_LABEL,))
+
+
+def close_button_gray_ratio(image) -> float:
+    import numpy as np
+
+    pixels = np.asarray(image.convert("RGB")).astype("int16")
+    if pixels.size == 0:
+        return 0.0
+    red, green, blue = pixels[:, :, 0], pixels[:, :, 1], pixels[:, :, 2]
+    gray = (
+        (red > 55)
+        & (red < 150)
+        & (green > 70)
+        & (green < 170)
+        & (blue > 80)
+        & (blue < 180)
+        & (np.abs(red - green) < 35)
+        & (np.abs(green - blue) < 35)
+    )
+    return float(gray.mean())
+
+
+def close_button_visible(image) -> bool:
+    """The Close control is fixed. Text is optional; the gray button is enough."""
+    crop = image.resize((max(1, image.width * 2), max(1, image.height * 2)))
+    if close_point(_ocr_items(crop)) is not None:
+        return True
+    return close_button_gray_ratio(image) >= CLOSE_GRAY_MIN
 
 
 def hatched_result_visible(items: list[tuple[str, float, float, float]]) -> bool:
@@ -152,15 +184,41 @@ class HatcheryCollect(AutoLoop):
         self._wait(0.08)
         self._press_left(CLICK_HOLD)
 
+    def _click_fraction(self, fx: float, fy: float) -> None:
+        left, top, right, bottom = self._window_rect()
+        self._checkpoint()
+        self.game_input.move_cursor(int(left + (right - left) * fx), int(top + (bottom - top) * fy))
+        self._wait(0.08)
+        self._press_left(CLICK_HOLD)
+
+    def _close_crop(self):
+        from .coord_tooltip import grab_bbox_rgb
+
+        left, top, right, bottom = self._window_rect()
+        width, height = right - left, bottom - top
+        x0, y0, x1, y1 = CLOSE_REGION
+        return grab_bbox_rgb(
+            (
+                left + int(width * x0),
+                top + int(height * y0),
+                left + int(width * x1),
+                top + int(height * y1),
+            )
+        )
+
+    def _close_button_ready(self) -> bool:
+        return close_button_visible(self._close_crop())
+
+    def _click_close(self) -> None:
+        self._click_fraction(*CLOSE_CLICK)
+
     def _wait_and_click_close(self) -> None:
         deadline = time.monotonic() + CLOSE_FIND_TIMEOUT
         while True:
             deadline += self._checkpoint()
-            items, rect, sx, sy = self._read_window()
-            point = close_point(items)
-            if point is not None and hatched_result_visible(items):
+            if self._close_button_ready():
                 self._set(step="close", stepIndex=2, message="Clicking Close")
-                self._click_point(point, rect, sx, sy)
+                self._click_close()
                 return
             if time.monotonic() >= deadline:
                 raise AutoLoopError("Close button not found after collecting hatched Pals")
@@ -172,7 +230,7 @@ class HatcheryCollect(AutoLoop):
         while True:
             deadline += self._checkpoint()
             items, _rect, _sx, _sy = self._read_window()
-            if has_hatchery_title(items) and close_point(items) is None:
+            if has_hatchery_title(items) and not self._close_button_ready():
                 return
             if time.monotonic() >= deadline:
                 raise AutoLoopError("Ancient Hatchery did not return after Close")
@@ -250,6 +308,8 @@ __all__ = [
     "HATCHERY_TITLE",
     "READY_COUNT",
     "HatcheryCollect",
+    "close_button_gray_ratio",
+    "close_button_visible",
     "close_point",
     "collect_point",
     "complete_count",

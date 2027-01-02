@@ -39,7 +39,7 @@ from .marker_timing import (
 from .live_eggs import read_live_eggs
 from .live_tracking import live_track_actor_present, read_live_tracking
 from .player_position import read_palworld_position
-from .base_pals import read_base_pals
+from .base_pals import read_base_pals, read_owned_pals
 from .save_progress import read_collected_effigies, read_dungeon_progress, read_list_progress
 
 PORT = int(os.environ.get("PALWORLD_PORT", "8765"))
@@ -1151,6 +1151,7 @@ _QUIET_EXACT_PATHS = frozenset(
         "/save-progress/lists",
         "/save-progress/dungeons",
         "/save-progress/bases",
+        "/save-progress/owned-pals",
         "/direction-arrow/state",
         "/game-marker/state",
         "/mouse-loop/state",
@@ -1362,6 +1363,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if parsed.path == "/save-progress/bases":
             self._json(200, read_base_pals())
+            return
+
+        if parsed.path == "/save-progress/owned-pals":
+            self._json(200, read_owned_pals())
             return
 
         if parsed.path == "/direction-arrow/state":

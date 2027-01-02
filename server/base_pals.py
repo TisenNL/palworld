@@ -15,7 +15,7 @@ ZERO_GUID = "00000000-0000-0000-0000-000000000000"
 
 
 def species_code(character_id: str) -> str:
-    return character_id[5:] if character_id.startswith("BOSS_") else character_id
+    return character_id[5:] if character_id[:5].upper() == "BOSS_" else character_id
 
 
 def stars_from_rank(rank: object) -> int:
@@ -170,6 +170,42 @@ def bases_from_world(world: dict) -> list[dict]:
             }
         )
     return bases
+
+
+def owned_species_from_world(world: dict) -> list[str]:
+    species: set[str] = set()
+    for entry in world.get("CharacterSaveParameterMap", {}).get("value", []):
+        save = entry["value"]["RawData"]["value"]["object"].get("SaveParameter", {}).get("value", {})
+        if _unwrap(save.get("IsPlayer"), False) is True:
+            continue
+        character_id = str(_unwrap(save.get("CharacterID"), "") or "")
+        if character_id:
+            species.add(species_code(character_id))
+    return sorted(species)
+
+
+def read_owned_pals(save_root: Optional[Path] = None) -> dict:
+    root = save_root or _save_root()
+    player = _newest_player_save(root) if root.is_dir() else None
+    if player is None:
+        return {"ok": True, "status": "no_save", "species": [], "error": "No Palworld save was found"}
+    level = player.parent.parent / "Level.sav"
+    if not level.is_file():
+        return {"ok": True, "status": "no_save", "species": [], "error": "No Palworld world save was found"}
+    try:
+        try:
+            import palworld_save_tools  # noqa: F401
+        except ImportError:
+            return {
+                "ok": False,
+                "status": "error",
+                "species": [],
+                "error": "Reading owned Pals needs the palworld-save-tools package",
+            }
+        world = _parse_world(decompress_sav(level.read_bytes()))
+        return {"ok": True, "status": "ready", "species": owned_species_from_world(world), "error": ""}
+    except Exception as exc:
+        return {"ok": False, "status": "error", "species": [], "error": str(exc) or exc.__class__.__name__}
 
 
 def read_base_pals(save_root: Optional[Path] = None) -> dict:

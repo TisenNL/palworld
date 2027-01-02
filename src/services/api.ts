@@ -19,6 +19,7 @@ import {
   collectedEffigiesSchema,
   collectedListsSchema,
   basePalsStateSchema,
+  ownedPalsStateSchema,
   dungeonPortalsSchema,
   directionArrowStateSchema,
   liveEggsStateSchema,
@@ -35,6 +36,7 @@ import {
   type CollectedEffigiesState,
   type CollectedListsState,
   type BasePalsState,
+  type OwnedPalsState,
   type DungeonPortalsState,
   type DirectionArrowState,
   type DirectionTarget,
@@ -160,6 +162,8 @@ export const api = {
     json('/save-progress/dungeons', dungeonPortalsSchema, { cache: 'no-store' }),
   getBasePals: (): Promise<BasePalsState> =>
     json('/save-progress/bases', basePalsStateSchema, { cache: 'no-store' }),
+  getOwnedPals: (): Promise<OwnedPalsState> =>
+    json('/save-progress/owned-pals', ownedPalsStateSchema, { cache: 'no-store' }),
   startDirectionArrow: (
     target: DirectionTarget,
     stopOnArrival: boolean,

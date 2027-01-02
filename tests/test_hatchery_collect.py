@@ -4,12 +4,15 @@ import time
 import unittest
 from unittest import mock
 
+from PIL import Image
+
 from server.hatchery_collect import (
     CLOSE_LABEL,
     COLLECT_LABEL,
     COMPLETE_LABEL,
     HATCHERY_TITLE,
     READY_COUNT,
+    close_button_gray_ratio,
     close_point,
     complete_count,
     hatchery_decision,
@@ -67,6 +70,12 @@ class HatcheryCollectGateTests(unittest.TestCase):
         items = [item(HATCHERY_TITLE), item(CLOSE_LABEL)]
         self.assertFalse(hatched_result_visible(items))
 
+    def test_close_button_pixels_distinguish_the_gray_control(self) -> None:
+        button = Image.new("RGB", (80, 24), (90, 110, 125))
+        panel = Image.new("RGB", (80, 24), (24, 42, 54))
+        self.assertGreaterEqual(close_button_gray_ratio(button), 0.35)
+        self.assertLess(close_button_gray_ratio(panel), 0.35)
+
 
 class _FakeInput:
     def __init__(self) -> None:
@@ -94,6 +103,7 @@ class HatcheryCollectLoopTests(unittest.TestCase):
         screens = [ready, result, waiting, ready, result, waiting]
         loop = HatcheryCollect(_FakeInput())
         clicks: list[str] = []
+        close_visible = {"value": False}
 
         def read_window():
             items = screens.pop(0) if screens else waiting
@@ -101,10 +111,17 @@ class HatcheryCollectLoopTests(unittest.TestCase):
 
         def click_point(_point, _rect, _sx, _sy) -> None:
             clicks.append("click")
+            close_visible["value"] = True
+
+        def click_close() -> None:
+            clicks.append("close")
+            close_visible["value"] = False
 
         with (
             mock.patch.object(loop, "_read_window", side_effect=read_window),
             mock.patch.object(loop, "_click_point", side_effect=click_point),
+            mock.patch.object(loop, "_close_button_ready", side_effect=lambda: close_visible["value"]),
+            mock.patch.object(loop, "_click_close", side_effect=click_close),
             mock.patch.object(loop, "_press_left"),
             mock.patch.object(loop, "_preload_ocr"),
             mock.patch("server.hatchery_collect._enter_per_monitor_dpi"),

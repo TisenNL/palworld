@@ -85,53 +85,18 @@ test('reports an error when OCR is unavailable', async ({ page }) => {
   await expect(page.getByText('OCR unavailable')).toBeVisible()
 })
 
-test('persists selected breeding Pals immediately', async ({ page }) => {
-  await page.route('**/progress', async (route) => {
-    if (route.request().method() !== 'GET') {
-      await route.fulfill({ status: 204 })
-      return
-    }
-    await route.fulfill({
-      json: {
-        version: 2,
-        revision: 0,
-        updatedAt: '',
-        checks: {
-          alphas: {},
-          bounties: {},
-          effigies: {},
-          dungeons: {},
-          towers: {},
-          journals: {},
-          oilrigs: {},
-          camps: {},
-          collectibles: {},
-          travel: {},
-        },
-        breedOwned: {},
-        prefs: {},
-      },
-    })
-  })
+test('marks breeding Pals owned from the save', async ({ page }) => {
+  await page.route('**/save-progress/owned-pals', (route) =>
+    route.fulfill({
+      json: { ok: true, status: 'ready', species: ['SheepBall'], error: '' },
+    }),
+  )
   await page.goto('/breeding')
-  const firstPal = page.locator('.owned-grid .pal-chip').first()
-  await firstPal.click()
-  await expect(firstPal).toHaveClass(/owned/)
-
-  const stored = await page.evaluate(() => {
-    const dedicated = JSON.parse(localStorage.getItem('palworld-breed-owned-v1') ?? '{}') as Record<
-      string,
-      true
-    >
-    const progress = JSON.parse(localStorage.getItem('palworld-progress-v2') ?? '{}') as {
-      breedOwned?: Record<string, true>
-    }
-    return { dedicated, progress: progress.breedOwned }
-  })
-  expect(stored.progress).toEqual(stored.dedicated)
-
-  await page.reload()
-  await expect(page.locator('.owned-grid .pal-chip').first()).toHaveClass(/owned/)
+  const lamball = page.locator('.owned-grid .pal-chip').filter({ hasText: 'Lamball' })
+  await expect(lamball).toHaveClass(/owned/)
+  await lamball.click()
+  await expect(lamball).toHaveClass(/owned/)
+  await expect(page.getByText('1 owned')).toBeVisible()
 })
 
 test('marks list items collected in the save', async ({ page }) => {

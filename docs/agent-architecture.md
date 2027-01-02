@@ -41,13 +41,13 @@ Não edite à mão. `public/` tem tiles, ícones e JSON gerado. Cadeia: `py -3 d
 
 Arquivos na raiz `index.json`, `points.json`, `resources.json`, `map_data_en_full.js`, `palpagos.html`, `worldtree.html`, `test_*.txt` são sobras. Não ligue código a eles.
 
-Testes importam `public/*.json` direto. Regenerar dados pode quebrar unit tests (`tests/breeding.spec.ts` exige 297 pals / 160 combinações únicas). `public/data.json`, `breed.json`, `wt-data.json` e `map_icons.json` ficam fora do `.cursorignore` por isso, e entram no `.cursorindexingignore` para não poluir a busca. Os marcadores grandes e os tiles estão ignorados; para inspecionar um recorte, use o terminal. Caches PalDB `tools/data/iv_en.json` e `breed_data_extracted.json` também estão no `.cursorignore`.
+Testes importam `public/*.json` direto. Regenerar dados pode quebrar unit tests (`tests/breeding.spec.ts` exige 299 pals / 162 combinações únicas). `public/data.json`, `breed.json`, `wt-data.json` e `map_icons.json` ficam fora do `.cursorignore` por isso, e entram no `.cursorindexingignore` para não poluir a busca. Os marcadores grandes e os tiles estão ignorados; para inspecionar um recorte, use o terminal. Caches PalDB `tools/data/iv_en.json` e `breed_data_extracted.json` também estão no `.cursorignore`.
 
 ## Progresso
 
 Duas camadas independentes:
 
-- Arquivo do servidor `.local/progress.json` (gitignored; fallback legado `progress.json`). Cópia do browser: `palworld-progress-v2`. Merge em `src/stores/checklist.ts`: maior `revision` vence, payload v1 mescla por categoria, `breedOwned` sempre une para seleção só local sobreviver.
+- Arquivo do servidor `.local/progress.json` (gitignored; fallback legado `progress.json`). Cópia do browser: `palworld-progress-v2`. Merge em `src/stores/checklist.ts`: maior `revision` vence, payload v1 mescla por categoria, `breedOwned` ainda une no merge, mas a tela Breeding lê as espécies possuídas em `GET /save-progress/owned-pals`.
 - Progresso de marcador (`palworld:map:checked-collectibles`) é só localStorage e nunca sincroniza com `/progress`. Chaves: `storageKeys` em `src/stores/checklist.ts`, `preferences.ts`, `cake.ts`, `opggMap.ts`, `serverHud.ts`. O formato no disco é o do op.gg de propósito — mantenha byte-compatível.
 
 ## Caches locais

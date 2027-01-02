@@ -12,7 +12,9 @@ IV_CACHE = DATA_DIR / "iv_en.json"
 EXTRACTED = DATA_DIR / "breed_data_extracted.json"
 OUT = ROOT / "public" / "breed.json"
 
-SKIP_CODES = {"KingWhale", "WorldTreeDragon"}
+SKIP_CODES = {"KingWhale"}
+FALLBACK_RANKS = {"WorldTreeDragon": 10}
+NAME_OVERRIDES = {"ChickenPal_Gold": "Golden Chikipi"}
 
 
 def fetch_iv() -> list:
@@ -46,13 +48,14 @@ def main() -> int:
         code = str(row.get("Code") or "")
         if not code or code in SKIP_CODES:
             continue
-        if code not in ranks:
+        rank = ranks.get(code, FALLBACK_RANKS.get(code))
+        if rank is None:
             continue
         pal = {
             "code": code,
-            "name": str(row.get("NameEn") or row.get("Name") or code),
+            "name": NAME_OVERRIDES.get(code) or str(row.get("NameEn") or row.get("Name") or code),
             "id": str(row.get("Id") or ""),
-            "rank": int(ranks[code]),
+            "rank": int(rank),
             "ignoreCombi": bool(row.get("IgnoreCombi")),
             "mutation": code in mut_yes,
             "male": (sex.get(code) or ["50%", "50%"])[0],

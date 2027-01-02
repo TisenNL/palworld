@@ -47,9 +47,11 @@ describe('PalDB breeding data', () => {
   const engine = createBreedingEngine(paldbData)
 
   it('matches the current PalDB roster and usable unique combinations', () => {
-    expect(paldbData.pals).toHaveLength(297)
-    expect(paldbData.unique).toHaveLength(160)
-    expect(new Set(paldbData.pals.map((item) => item.code)).size).toBe(297)
+    expect(paldbData.pals).toHaveLength(299)
+    expect(paldbData.unique).toHaveLength(162)
+    expect(new Set(paldbData.pals.map((item) => item.code)).size).toBe(299)
+    expect(paldbData.pals.some((pal) => pal.code === 'ChickenPal_Gold')).toBe(true)
+    expect(paldbData.pals.some((pal) => pal.code === 'WorldTreeDragon')).toBe(true)
   })
 
   it('reproduces representative PalDB results', () => {
@@ -60,6 +62,15 @@ describe('PalDB breeding data', () => {
       expect.arrayContaining(['FoxMage_Dark', 'CatMage_Fire']),
     )
     expect(engine.results('KingSunfish', 'KendoFrog_Dark')).toEqual(['BirdDragon'])
+    expect(engine.results('ThunderBird', 'GrassPanda')).toEqual(['ElecPanda'])
+    expect(engine.results('FlowerDoll', 'LeafPrincess')).toEqual(['LilyQueen'])
+    expect(engine.results('SkyDragon', 'BlueThunderHorse')).toEqual(['ThunderDragonMan'])
+    expect(engine.results('RedArmorBird', 'SnowPeafowl')).toEqual(['Horus'])
+    expect(engine.results('GhostBeast', 'WhiteShieldDragon')).toEqual(['BlackGriffon'])
+    expect(engine.results('MoonChild', 'GrimGirl')).toEqual(['MoonQueen'])
+    expect(engine.results('SleeveRabbit', 'WhiteTiger')).toEqual(['SnowTigerBeastman'])
+    expect(engine.results('LotusDragon', 'GhostDragon')).toEqual(['BlueSkyDragon'])
+    expect(engine.results('WorldTreeDragon', 'SheepBall')).not.toEqual(['WorldTreeDragon'])
   })
 
   it('keeps exclusive offspring out of ordinary rank calculations', () => {
@@ -105,6 +116,19 @@ describe('PalDB breeding data', () => {
     for (const [parentA, parentB] of engine.parentsFor('HerculesBeetle')) {
       expect(engine.results(parentA, parentB)).toContain('HerculesBeetle')
     }
+
+    expect(
+      engine
+        .parentsFor('ElecPanda')
+        .some(
+          ([parentA, parentB]) =>
+            (parentA === 'ThunderBird' && parentB === 'GrassPanda') ||
+            (parentA === 'GrassPanda' && parentB === 'ThunderBird'),
+        ),
+    ).toBe(true)
+    const towerPath = engine.path('GrassPanda', 'ElecPanda', true, true)
+    expect(towerPath?.steps.at(-1)).toEqual({ with: 'ThunderBird', result: 'ElecPanda' })
+    expect(engine.generations(['GrassPanda', 'ThunderBird']).generations[1]).toContain('ElecPanda')
 
     const path = engine.path('SheepBall', 'Anubis', false, true)
     expect(path).not.toBeNull()

@@ -170,6 +170,13 @@ export const basePalsStateSchema = z.object({
   error: z.string(),
 })
 
+export const ownedPalsStateSchema = z.object({
+  ok: z.boolean(),
+  status: z.enum(['ready', 'no_save', 'error']),
+  species: z.array(z.string()),
+  error: z.string(),
+})
+
 export const dungeonPortalsSchema = z.object({
   ok: z.boolean(),
   status: z.enum(['ready', 'no_save', 'error']),
@@ -336,4 +343,5 @@ export type CollectedEffigiesState = z.infer<typeof collectedEffigiesSchema>
 export type CollectedListsState = z.infer<typeof collectedListsSchema>
 export type BasePal = z.infer<typeof basePalSchema>
 export type BasePalsState = z.infer<typeof basePalsStateSchema>
+export type OwnedPalsState = z.infer<typeof ownedPalsStateSchema>
 export type DungeonPortalsState = z.infer<typeof dungeonPortalsSchema>

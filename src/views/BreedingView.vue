@@ -14,6 +14,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import PalChip from '@/components/breeding/PalChip.vue'
 import { createBreedingEngine, type BreedPath } from '@/domain/breeding'
 import { useBreedingWorker } from '@/composables/useBreedingWorker'
+import { api } from '@/services/api'
 import { useBreedingStore } from '@/stores/breeding'
 import { useChecklistStore } from '@/stores/checklist'
 import type { Pal } from '@/types/data'
@@ -32,8 +33,11 @@ const missing = ref<string[]>([])
 const includeTarget = ref(true)
 const hideIgnore = ref(true)
 const worker = useBreedingWorker(() => checklist.breedData)
+const ownedPals = ref<Record<string, true>>({})
+const ownedError = ref('')
+const ownedLoading = ref(false)
 onMounted(() => {
-  void checklist.ensureBreedData()
+  void checklist.ensureBreedData().then(() => loadOwnedFromSave())
 })
 
 const pals = computed(() =>
@@ -62,19 +66,44 @@ const pairChildren = computed(() =>
 const filteredOwned = computed(() => {
   const query = state.ownedSearch.trim().toLocaleLowerCase()
   return pals.value.filter((pal) => {
-    if (state.showOwnedOnly && !checklist.breedOwned[pal.code]) return false
+    if (state.showOwnedOnly && !ownedPals.value[pal.code]) return false
     return !query || `${pal.id} ${pal.name} ${pal.code}`.toLocaleLowerCase().includes(query)
   })
 })
-const ownedSignature = computed(() => Object.keys(checklist.breedOwned).sort().join('|'))
+const ownedSignature = computed(() => Object.keys(ownedPals.value).sort().join('|'))
 
 const pal = (code: string): Pal | undefined => byCode.value.get(code)
+
+async function loadOwnedFromSave(): Promise<void> {
+  ownedError.value = ''
+  ownedLoading.value = true
+  try {
+    const result = await api.getOwnedPals()
+    if (result.status !== 'ready') {
+      ownedPals.value = {}
+      ownedError.value = result.error || 'Save unavailable'
+      return
+    }
+    const known = new Map(pals.value.map((item) => [item.code.toLocaleLowerCase(), item.code]))
+    const next: Record<string, true> = {}
+    for (const species of result.species) {
+      const code = known.get(species.toLocaleLowerCase())
+      if (code) next[code] = true
+    }
+    ownedPals.value = next
+  } catch (cause) {
+    ownedPals.value = {}
+    ownedError.value = cause instanceof Error ? cause.message : 'Helper offline'
+  } finally {
+    ownedLoading.value = false
+  }
+}
 
 async function calculateParents(): Promise<void> {
   if (!state.targetChild) return
   const child = state.targetChild
   const ownedOnly = state.ownedOnly
-  const owned = ownedOnly ? Object.keys(checklist.breedOwned) : null
+  const owned = ownedOnly ? Object.keys(ownedPals.value) : null
   const signature = ownedSignature.value
   parentsSearched.value = false
   try {
@@ -129,7 +158,7 @@ async function calculatePath(): Promise<void> {
 }
 
 async function calculateGenerations(): Promise<void> {
-  const owned = Object.keys(checklist.breedOwned)
+  const owned = Object.keys(ownedPals.value)
   const signature = ownedSignature.value
   try {
     const result = await worker.run<{ generations: string[][]; missing: string[] }>({
@@ -197,16 +226,22 @@ watch(ownedSignature, () => {
                 <Checkbox v-model="state.showOwnedOnly" binary />
                 Show owned only
               </label>
-              <strong>{{ Object.keys(checklist.breedOwned).length }} marked</strong>
+              <Button
+                label="Refresh save"
+                size="small"
+                severity="secondary"
+                :loading="ownedLoading"
+                @click="void loadOwnedFromSave()"
+              />
+              <strong>{{ Object.keys(ownedPals).length }} owned</strong>
             </div>
+            <p v-if="ownedError" class="empty-text">{{ ownedError }}</p>
             <div class="owned-grid">
               <PalChip
                 v-for="item in filteredOwned"
                 :key="item.code"
                 :pal="item"
-                :owned="Boolean(checklist.breedOwned[item.code])"
-                interactive
-                @toggle="checklist.setBreedOwned(item.code, !checklist.breedOwned[item.code])"
+                :owned="Boolean(ownedPals[item.code])"
               />
             </div>
           </TabPanel>
@@ -366,7 +401,7 @@ watch(ownedSignature, () => {
                 label="Calculate from my Pals"
                 icon="pi pi-bolt"
                 :loading="worker.busy.value"
-                :disabled="!Object.keys(checklist.breedOwned).length"
+                :disabled="!Object.keys(ownedPals).length"
                 @click="calculateGenerations"
               />
               <div v-if="generations.length" class="generation-grid">
